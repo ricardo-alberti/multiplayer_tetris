@@ -7,9 +7,11 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <pthread.h>
+#include "tetris.h"
 
 #define CONNECTIONS 2
-#define MESSAGE_LENGTH 60
+#define MESSAGE_LENGTH 300
+#define PLAYER_NAME_LENGTH 16
 
 typedef struct {
         int players_count;
@@ -22,7 +24,8 @@ typedef struct {
         int player_id;
 } ThreadArgs;
 
-void* communicate_with_client(void* args)
+void*
+communicate_with_client(void* args)
 {
         ThreadArgs* t_args = (ThreadArgs*)args;
         Sockets* sockets = t_args->sockets;
@@ -44,9 +47,22 @@ void* communicate_with_client(void* args)
 
         while (1)
         {
+                PlayerState state;
                 int bytes = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
-                if (bytes <= 0) break;
+                if (bytes <= 0) 
+                {
+                    printf("Jogador %d desconectado!\n", player_id + 1);
+                    break;
+                }
+
                 printf("Recebido do Jogador %d: %s\n", player_id + 1, string);
+                deserialize_string_to_player_state(string, &state);
+                print_player_state(&state);
+
+                //send to the other player
+                int other_player_id = (player_id + 1) % CONNECTIONS;
+                send(sockets->client_socket[other_player_id], string, (strlen(string) + 1) * sizeof(char), 0);
+                printf("Enviado para o Jogador % d: %s\n", other_player_id + 1, string);
         }
 
         close(client_socket);
@@ -54,7 +70,8 @@ void* communicate_with_client(void* args)
         return NULL;
 }
 
-int main(int argc, char **argv)
+int
+main(int argc, char **argv)
 {
         if (argc != 2)
         {
@@ -93,7 +110,7 @@ int main(int argc, char **argv)
 
                 printf("Aguardando Jogador %d conectar...\n", i + 1);
                 client_socket[i] = accept(server_socket, (struct sockaddr*) &client_address, &client_address_length);
-                
+               
                 sockets.client_socket[i] = client_socket[i];
                 sockets.players_count += 1;
                 printf("Jogador %d conectado! Total: %d\n", i + 1, sockets.players_count);

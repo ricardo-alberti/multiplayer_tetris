@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <tetris.h>
+#include "tetris.h"
 
 const char shape[TETROMINO_TYPE][TETROMINO_ROTATION][TETROMINO_H][TETROMINO_W] = 
 {
@@ -200,6 +200,56 @@ const char shape[TETROMINO_TYPE][TETROMINO_ROTATION][TETROMINO_H][TETROMINO_W] =
         }
     }
 };
+
+void
+serialize_player_state_to_string(const PlayerState *state, char *string, size_t max_length)
+{
+        int offset = snprintf(string, max_length, "%d %d %d ", state->score, state->next_piece_type, state->event);
+        
+        for (int i = 0; i < PLAYFIELD_H && offset < (int)max_length; i++)
+        {
+                for (int j = 0; j < PLAYFIELD_W && offset < (int)max_length; j++)
+                {
+                        offset += snprintf(string + offset, max_length - offset, "%d", state->playfield[i][j]);
+                }
+        }
+}
+
+void
+deserialize_string_to_player_state(const char *string, PlayerState *state)
+{
+        int temp_event;
+        sscanf(string, "%d %d %d", &state->score, &state->next_piece_type, &temp_event);
+        state->event = (GameEvent)temp_event;
+
+        const char *playfield_str = string + strlen(string) - (PLAYFIELD_H * PLAYFIELD_W);
+        for (int i = 0; i < PLAYFIELD_H; i++)
+        {
+                for (int j = 0; j < PLAYFIELD_W; j++)
+                {
+                        state->playfield[i][j] = playfield_str[i * PLAYFIELD_W + j] - '0';
+                }
+        }
+}
+
+void
+print_player_state(const PlayerState *state)
+{
+        printf("Name: %s\n", state->name);
+        printf("Score: %d\n", state->score);
+        printf("Next Piece Type: %d\n", state->next_piece_type);
+        printf("Event: %d\n", state->event);
+        printf("Playfield:\n");
+        for (int i = 0; i < PLAYFIELD_H; i++)
+        {
+                for (int j = 0; j < PLAYFIELD_W; j++)
+                {
+                        printf("%d ", state->playfield[i][j]);
+                }
+                printf("\n");
+        }
+}
+
 
 void
 draw_tetromino(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAYFIELD_W])

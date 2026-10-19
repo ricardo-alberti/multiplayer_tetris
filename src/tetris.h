@@ -2,6 +2,7 @@
 #define TETRIS_H
 
 #include <stdbool.h>
+#include <string.h>
 
 #define PLAYFIELD_H 20
 #define PLAYFIELD_W 10
@@ -13,22 +14,7 @@
 #define TETROMINO_DELAY 0.5
 #define GET_SHAPE(type, rotation, i, j) (shape[type][rotation][i][j])
 #define GET_BLOCK(tet, i, j) (shape[(tet)->type][(tet)->rotation][i][j])
-
-typedef struct {
-    int x;
-    int y;
-    int type;
-    int rotation;
-    double fall_elapsed;
-} Tetromino;
-
-typedef enum {
-    NONE = 0,
-    DOUBLE_CLEAR_LINE,
-    TRIPLE_CLEAR_LINE,
-    TETRIS_CLEAR_LINE,
-    GAME_OVER
-} GameEvent;
+#define PLAYER_NAME_LENGTH 16
 
 typedef enum {
     NOP = 0,
@@ -40,7 +26,35 @@ typedef enum {
     HARD_DROP
 } Command;
 
+typedef enum {
+    NONE = 0,
+    DOUBLE_CLEAR_LINE,
+    TRIPLE_CLEAR_LINE,
+    TETRIS_CLEAR_LINE,
+    GAME_OVER
+} GameEvent;
+
+typedef struct {
+    char name[PLAYER_NAME_LENGTH];
+    int score;
+    int next_piece_type;
+    char playfield[PLAYFIELD_H][PLAYFIELD_W];
+    GameEvent event;
+} PlayerState;
+
+typedef struct {
+    int x;
+    int y;
+    int type;
+    int rotation;
+    double fall_elapsed;
+} Tetromino;
+
 extern const char shape[TETROMINO_TYPE][TETROMINO_ROTATION][TETROMINO_H][TETROMINO_W];
+
+void serialize_player_state_to_string(const PlayerState *state, char *string, size_t max_length);
+void deserialize_string_to_player_state(const char *string, PlayerState *state);
+void print_player_state(const PlayerState *state);
 
 void draw_tetromino(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAYFIELD_W]);
 bool detect_collision(const Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W]);

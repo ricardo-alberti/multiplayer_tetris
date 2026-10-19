@@ -1,5 +1,4 @@
 #include <stdio.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <unistd.h>
@@ -8,13 +7,18 @@
 #include <pthread.h>
 #include "tetris.h"
 
-#define MESSAGE_LENGTH 50
+#define MESSAGE_LENGTH 300
 #define BLOCK_SIZE 25
 #define FONT_SIZE 20
 #define WINDOW_W 1280
 #define WINDOW_H 720
 #define OFFSET_W WINDOW_W/2 - (PLAYFIELD_W * BLOCK_SIZE) - BLOCK_SIZE
 #define OFFSET_H WINDOW_H/2 - (PLAYFIELD_H * BLOCK_SIZE + FONT_SIZE*3 + BLOCK_SIZE * TETROMINO_H)/2
+
+typedef struct {
+    int client_socket;
+    PlayerState *opponent_state;
+} ThreadArgs;
 
 Command
 get_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W], 
@@ -51,30 +55,29 @@ get_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
 }
 
 void
-render_game(const char playfield1[PLAYFIELD_H][PLAYFIELD_W], 
-        const char playfield2[PLAYFIELD_H][PLAYFIELD_W], 
-        const Tetromino tetromino)
+render_game(const PlayerState* curr_state, 
+        const PlayerState* opponent_state,
+        const Tetromino* tetromino)
 {
         int offset_w = OFFSET_W;
         int offset_h = OFFSET_H;
         int font_size = FONT_SIZE;
 
-        // draw vertical line at center of game window
         DrawLine(WINDOW_W/2, 0, WINDOW_W/2, WINDOW_H, LIGHTGRAY);
 
-        // playfield player 1
-        DrawText("Player 1", offset_w, offset_h, font_size, BLACK);
+        DrawText(curr_state->name, offset_w, offset_h, font_size, BLACK);
         offset_h += font_size;
-        DrawText("Score: 12345", offset_w, offset_h, font_size, BLACK);
+        DrawText(TextFormat("Score: %08i", curr_state->score), offset_w, offset_h, font_size, BLACK);
         offset_h += font_size*2;
+        
         for (int i = 0; i < PLAYFIELD_H; i++)
         {
                 for (int j = 0; j < PLAYFIELD_W; j++)
                 {
                         DrawRectangleLines(j * BLOCK_SIZE + offset_w, i * BLOCK_SIZE + offset_h, BLOCK_SIZE, BLOCK_SIZE, LIGHTGRAY);
 
-                        // fixed pieces
-                        if (playfield1[i][j] != 0)
+                        // fixed pieces from curr_state
+                        if (curr_state->playfield[i][j] != 0)
                         {
                                 DrawRectangle(j * BLOCK_SIZE + offset_w, i * BLOCK_SIZE + offset_h, BLOCK_SIZE, BLOCK_SIZE, DARKGRAY);
                         }
@@ -86,10 +89,10 @@ render_game(const char playfield1[PLAYFIELD_H][PLAYFIELD_W],
         {
                 for (int j = 0; j < TETROMINO_W; j++)
                 {
-                        if (GET_BLOCK((&tetromino), i, j))
+                        if (GET_BLOCK(tetromino, i, j))
                         {
-                                int px = tetromino.x + j;
-                                int py = tetromino.y + i;
+                                int px = tetromino->x + j;
+                                int py = tetromino->y + i;
 
                                 if (py >= 0 && py < PLAYFIELD_H && px >= 0 && px < PLAYFIELD_W)
                                 {
@@ -100,7 +103,7 @@ render_game(const char playfield1[PLAYFIELD_H][PLAYFIELD_W],
         }
 
         // show next piece
-        Tetromino next_piece = tetromino;
+        Tetromino next_piece = *tetromino;
         next_piece.rotation = 0;
         next_piece.type = (next_piece.type + 1) % TETROMINO_TYPE;
 
@@ -122,30 +125,31 @@ render_game(const char playfield1[PLAYFIELD_H][PLAYFIELD_W],
         // playfield player 2
         offset_h = OFFSET_H;
         offset_w += PLAYFIELD_W * BLOCK_SIZE + BLOCK_SIZE*2;
-        // second player label
-        DrawText("Player 2", offset_w, offset_h, font_size, BLACK);
+        
+        DrawText(opponent_state->name, offset_w, offset_h, font_size, BLACK);
         offset_h += font_size;
-        DrawText("Score: 0", offset_w, offset_h, font_size, BLACK);
+        DrawText(TextFormat("Score: %08i", opponent_state->score), offset_w, offset_h, font_size, BLACK);
         offset_h += font_size*2;
+        
         for (int i = 0; i < PLAYFIELD_H; i++)
         {
                 for (int j = 0; j < PLAYFIELD_W; j++)
                 {
                         DrawRectangleLines(j * BLOCK_SIZE + offset_w, i * BLOCK_SIZE + offset_h, BLOCK_SIZE, BLOCK_SIZE, LIGHTGRAY);
 
-                        // fixed pieces
-                        if (playfield2[i][j] != 0)
+                        // fixed pieces from opponent_state
+                        if (opponent_state->playfield[i][j] != 0)
                         {
                                 DrawRectangle(j * BLOCK_SIZE + offset_w, i * BLOCK_SIZE + offset_h, BLOCK_SIZE, BLOCK_SIZE, DARKGRAY);
                         }
                 }
         }
 
-        // show next piece
-        Tetromino next_piece2 = tetromino;
+        // show next piece opponent
+        Tetromino next_piece2 = *tetromino;
         next_piece2.rotation = 0;
         next_piece2.type = 0;
-        // next piece label
+        
         offset_h += font_size;
         DrawText("Next Piece", offset_w, PLAYFIELD_H * BLOCK_SIZE + offset_h, font_size, BLACK);
         offset_h += font_size;
@@ -161,47 +165,29 @@ render_game(const char playfield1[PLAYFIELD_H][PLAYFIELD_W],
         }
 }
 
-void
-set_message(char *string, const GameEvent event)
-{
-        if (event == DOUBLE_CLEAR_LINE)
-        {
-                sprintf(string, "DOUBLE_LINE_CLEAR");
-        }
-        else if (event == TRIPLE_CLEAR_LINE)
-        {
-                sprintf(string, "TRIPLE_LINE_CLEAR");
-        }
-        else if (event == TETRIS_CLEAR_LINE)
-        {
-                sprintf(string, "TETRIS");
-        }
-        else if (event == GAME_OVER)
-        {
-                sprintf(string, "GAME_OVER");
-        }
-}
-
 void*
 recv_from_server_thread(void *args)
 {
+        ThreadArgs *thread_args = (ThreadArgs *)args;
         GameEvent event = NONE;
         while (event != GAME_OVER)
         {
-                int client_socket = *((int *)args);
+                int client_socket = thread_args->client_socket;
                 char string[MESSAGE_LENGTH];
                 int bytes = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
                 if (bytes > 0)
                 {
                     printf("RECV FROM SERVER: %s\n", string);
                 }
+
+                deserialize_string_to_player_state(string, thread_args->opponent_state);
         }
 
         return NULL;
 }
 
 int
-set_server_connection(char **argv)
+set_server_connection(char **argv, PlayerState *opponent_state)
 {
         struct sockaddr_in server_address;
         char string[MESSAGE_LENGTH];
@@ -233,7 +219,10 @@ set_server_connection(char **argv)
         printf("SEED: %s\n", string); 
 
         // recv thread
-        pthread_create(&recv_thread, NULL, recv_from_server_thread, (void *)&client_socket);
+        ThreadArgs *thread_args = malloc(sizeof(ThreadArgs));
+        thread_args->client_socket = client_socket;
+        thread_args->opponent_state = opponent_state;
+        pthread_create(&recv_thread, NULL, recv_from_server_thread, (void *)thread_args);
         return client_socket;
 }
 
@@ -247,32 +236,38 @@ main(int argc, char **argv)
         }
 
         char string[MESSAGE_LENGTH];
-        int client_socket = set_server_connection(argv);
-
-        char playfield1[PLAYFIELD_H][PLAYFIELD_W] = { 0 };
-        char playfield2[PLAYFIELD_H][PLAYFIELD_W] = { 0 };
+        PlayerState curr_state = { 0 };
+        PlayerState opponent_state = { 0 };
         Tetromino tetromino = { 0 };
+        int client_socket;
+
+        printf("Nome do jogador: ");
+        scanf("%s", curr_state.name);
+
+        client_socket = set_server_connection(argv, &opponent_state);
 
         InitWindow(WINDOW_W, WINDOW_H, "Multiplayer Tetris");
         SetTargetFPS(30);
 
-        spawn_tetromino(&tetromino, playfield1);
+        spawn_tetromino(&tetromino, curr_state.playfield);
         while (!WindowShouldClose())
         {
-                resolve_user_input(playfield1, &tetromino, get_user_input(playfield1, &tetromino));
-                GameEvent event = update_tetromino_position(GetFrameTime(), playfield1, &tetromino);
-                if (event != NONE)
-                {
-                        set_message(string, event);
-                        send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
-                        send(client_socket, playfield1, (strlen(string) + 1) * sizeof(char), 0);
-                        printf("MENSAGEM ENVIADA PARA SERVER: %s\n", string); 
-                }
+                resolve_user_input(curr_state.playfield, &tetromino, get_user_input(curr_state.playfield, &tetromino));
+                GameEvent event = update_tetromino_position(GetFrameTime(), curr_state.playfield, &tetromino);
+
+                curr_state.score = 0;
+                curr_state.next_piece_type = (tetromino.type + 1) % TETROMINO_TYPE;
+                curr_state.event = event;
+
+                // send player state to server per frame
+                serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
+                send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+                printf("SEND TO SERVER: %s\n", string);
 
                 BeginDrawing();
                 ClearBackground(RAYWHITE);
 
-                render_game(playfield1, playfield2, tetromino);
+                render_game(&curr_state, &opponent_state, &tetromino);
 
                 EndDrawing();
         }
