@@ -204,7 +204,9 @@ const char shape[TETROMINO_TYPE][TETROMINO_ROTATION][TETROMINO_H][TETROMINO_W] =
 void
 serialize_player_state_to_string(const PlayerState *state, char *string, size_t max_length)
 {
-        int offset = snprintf(string, max_length, "%d %d %d ", state->score, state->next_piece_type, state->event);
+        int offset = snprintf(string, max_length, "%s %d %d %d %d %d %d %d", 
+                state->name, state->score, state->next_piece_type, state->event,
+                state->tetromino.x, state->tetromino.y, state->tetromino.type, state->tetromino.rotation);
         
         for (int i = 0; i < PLAYFIELD_H && offset < (int)max_length; i++)
         {
@@ -215,21 +217,37 @@ serialize_player_state_to_string(const PlayerState *state, char *string, size_t 
         }
 }
 
-void
-deserialize_string_to_player_state(const char *string, PlayerState *state)
+void deserialize_string_to_player_state(const char *string, PlayerState *state)
 {
-        int temp_event;
-        sscanf(string, "%d %d %d", &state->score, &state->next_piece_type, &temp_event);
-        state->event = (GameEvent)temp_event;
+    int temp_event;
+    int matched = sscanf(string, "%s %d %d %d %d %d %d %d", 
+            state->name, &state->score, &state->next_piece_type, &temp_event,
+            &state->tetromino.x, &state->tetromino.y, &state->tetromino.type, &state->tetromino.rotation);
 
-        const char *playfield_str = string + strlen(string) - (PLAYFIELD_H * PLAYFIELD_W);
-        for (int i = 0; i < PLAYFIELD_H; i++)
+    // If sscanf didn't match all fields, abort to prevent garbage values
+    if (matched < 8) return;
+
+    state->event = (GameEvent)temp_event;
+
+    // Ensure type bounds are safe
+    if (state->tetromino.type < 0 || state->tetromino.type >= TETROMINO_TYPE) {
+        state->tetromino.type = 0;
+    }
+    if (state->tetromino.rotation < 0 || state->tetromino.rotation >= TETROMINO_ROTATION) {
+        state->tetromino.rotation = 0;
+    }
+
+    const char *playfield_str = string + strlen(string) - (PLAYFIELD_H * PLAYFIELD_W);
+    for (int i = 0; i < PLAYFIELD_H; i++)
+    {
+        for (int j = 0; j < PLAYFIELD_W; j++)
         {
-                for (int j = 0; j < PLAYFIELD_W; j++)
-                {
-                        state->playfield[i][j] = playfield_str[i * PLAYFIELD_W + j] - '0';
-                }
+            int index = i * PLAYFIELD_W + j;
+            if (playfield_str >= string && playfield_str[index] >= '0' && playfield_str[index] <= '9') {
+                state->playfield[i][j] = playfield_str[index] - '0';
+            }
         }
+    }
 }
 
 void
@@ -341,50 +359,56 @@ spawn_tetromino(Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLA
 }
 
 GameEvent
-clear_lines(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAYFIELD_W])
+clear_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int *score)
 {
     int lines_cleared = 0;
 
-    for (int i = 0; i < TETROMINO_H; ++i)
+    for (int row = PLAYFIELD_H - 1; row >= 0; --row)
     {
-        int row = curr_tetromino->y + i;
-        if (row >= 0 && row < PLAYFIELD_H)
+        bool full_line = true;
+        for (int j = 0; j < PLAYFIELD_W; ++j)
         {
-            bool full_line = true;
-            for (int j = 0; j < PLAYFIELD_W; ++j)
+            if (playfield[row][j] == 0)
             {
-                if (playfield[row][j] == 0)
+                full_line = false;
+                break;
+            }
+        }
+
+        if (full_line)
+        {
+            ++lines_cleared;
+
+            for (int k = row; k > 0; --k)
+            {
+                for (int j = 0; j < PLAYFIELD_W; ++j)
                 {
-                    full_line = false;
-                    break;
+                    playfield[k][j] = playfield[k - 1][j];
                 }
             }
 
-            if (full_line)
+            for (int j = 0; j < PLAYFIELD_W; ++j)
             {
-                ++lines_cleared;
-                for (int k = row; k > 0; --k)
-                {
-                    for (int j = 0; j < PLAYFIELD_W; ++j)
-                    {
-                        playfield[k][j] = playfield[k - 1][j];
-                    }
-                }
-                for (int j = 0; j < PLAYFIELD_W; ++j)
-                {
-                    playfield[0][j] = 0;
-                }
+                playfield[0][j] = 0;
             }
+
+            ++row;
         }
     }
 
     switch (lines_cleared)
     {
+        case 1:
+            *score += 40;
+            return SINGLE_CLEAR_LINE;
         case 2:
+            *score += 100;
             return DOUBLE_CLEAR_LINE;
         case 3:
+            *score += 300;
             return TRIPLE_CLEAR_LINE;
         case 4:
+            *score += 1200;
             return TETRIS_CLEAR_LINE;
         default:
             return NONE;
@@ -463,14 +487,13 @@ resolve_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
     }
 }
 
-GameEvent
-update_tetromino_position(const double deltatime,
+GameEvent update_tetromino_position(const double deltatime,
         char playfield[PLAYFIELD_H][PLAYFIELD_W],
-        Tetromino* curr_tetromino)
+        Tetromino* curr_tetromino,
+        int *score)
 {
     GameEvent event = NONE;
 
-    // tetromino fall
     curr_tetromino->fall_elapsed += deltatime;
     if (curr_tetromino->fall_elapsed >= TETROMINO_DELAY)
     {
@@ -482,13 +505,16 @@ update_tetromino_position(const double deltatime,
             curr_tetromino->y -= 1;
             draw_tetromino(curr_tetromino, playfield);
 
-            event = clear_lines(curr_tetromino, playfield);
-            if (!event)
+            event = clear_lines(playfield, score);
+
+            GameEvent spawn_event = spawn_tetromino(curr_tetromino, playfield);
+            if (spawn_event != NONE)
             {
-                event = spawn_tetromino(curr_tetromino, playfield);
+                event = spawn_event;
             }
         }
     }
 
     return event;
 }
+

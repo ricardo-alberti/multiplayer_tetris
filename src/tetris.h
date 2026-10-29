@@ -28,19 +28,12 @@ typedef enum {
 
 typedef enum {
     NONE = 0,
+    SINGLE_CLEAR_LINE,
     DOUBLE_CLEAR_LINE,
     TRIPLE_CLEAR_LINE,
     TETRIS_CLEAR_LINE,
     GAME_OVER
 } GameEvent;
-
-typedef struct {
-    char name[PLAYER_NAME_LENGTH];
-    int score;
-    int next_piece_type;
-    char playfield[PLAYFIELD_H][PLAYFIELD_W];
-    GameEvent event;
-} PlayerState;
 
 typedef struct {
     int x;
@@ -50,6 +43,15 @@ typedef struct {
     double fall_elapsed;
 } Tetromino;
 
+typedef struct {
+    char name[PLAYER_NAME_LENGTH];
+    int score;
+    int next_piece_type;
+    char playfield[PLAYFIELD_H][PLAYFIELD_W];
+    Tetromino tetromino;
+    GameEvent event;
+} PlayerState;
+
 extern const char shape[TETROMINO_TYPE][TETROMINO_ROTATION][TETROMINO_H][TETROMINO_W];
 
 void serialize_player_state_to_string(const PlayerState *state, char *string, size_t max_length);
@@ -58,10 +60,10 @@ void print_player_state(const PlayerState *state);
 
 void draw_tetromino(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAYFIELD_W]);
 bool detect_collision(const Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W]);
+GameEvent clear_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int *score);
+GameEvent spawn_tetromino(Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W]);
 void add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int num_lines);
 void resolve_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino, Command command); // Added semicolon
-GameEvent spawn_tetromino(Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W]);
-GameEvent clear_lines(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAYFIELD_W]);
-GameEvent update_tetromino_position(const double deltatime, char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino);
+GameEvent update_tetromino_position(const double deltatime, char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino, int* score);
 
 #endif
