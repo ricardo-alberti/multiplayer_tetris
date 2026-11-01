@@ -7,7 +7,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <pthread.h>
-#include "tetris.h"
+//#include "tetris.h"
 
 #define CONNECTIONS 2
 #define MESSAGE_LENGTH 300
@@ -47,7 +47,7 @@ communicate_with_client(void* args)
 
         while (1)
         {
-                PlayerState state;
+                //PlayerState state;
                 int bytes = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
                 if (bytes <= 0) 
                 {
@@ -56,8 +56,8 @@ communicate_with_client(void* args)
                 }
 
                 printf("Recebido do Jogador %d: %s\n", player_id + 1, string);
-                deserialize_string_to_player_state(string, &state);
-                print_player_state(&state);
+                //deserialize_string_to_player_state(string, &state);
+                //print_player_state(&state);
 
                 //send to the other player
                 int other_player_id = (player_id + 1) % CONNECTIONS;

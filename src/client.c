@@ -3,10 +3,13 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <fcntl.h>
+#include <errno.h>
 #include <raylib.h>
 #include <pthread.h>
+
 #include "tetris.h"
-//#include "menu.c"
+#include "menu.c"
 
 #define MESSAGE_LENGTH 300
 #define BLOCK_SIZE 25
@@ -63,6 +66,9 @@ render_game(const PlayerState* curr_state,
     int font_size = FONT_SIZE;
     
     const Tetromino *tetromino = &curr_state->tetromino;
+
+    BeginDrawing();
+    ClearBackground(RAYWHITE);
 
     DrawLine(WINDOW_W / 2, 0, WINDOW_W / 2, WINDOW_H, LIGHTGRAY);
 
@@ -179,6 +185,8 @@ render_game(const PlayerState* curr_state,
             }
         }
     }
+
+    EndDrawing();
 }
 
 void*
@@ -186,18 +194,17 @@ recv_from_server_thread(void *args)
 {
     ThreadArgs *thread_args = (ThreadArgs *)args;
     GameEvent event = NONE;
-    
+
     while (event != GAME_OVER)
     {
         int client_socket = thread_args->client_socket;
         char string[MESSAGE_LENGTH] = {0};
-        
+
         int bytes = recv(client_socket, string, (MESSAGE_LENGTH - 1) * sizeof(char), 0);
         if (bytes > 0)
         {
             string[bytes] = '\0';
             printf("RECV FROM SERVER: %s\n", string);
-            
             deserialize_string_to_player_state(string, thread_args->opponent_state);
             event = thread_args->opponent_state->event;
         }
@@ -212,121 +219,135 @@ recv_from_server_thread(void *args)
 }
 
 int
-set_server_connection(char **argv, PlayerState *opponent_state)
+try_connect_server(const char *ip, int port, PlayerState *opponent_state, char *error_out)
 {
-        struct sockaddr_in server_address;
-        char string[MESSAGE_LENGTH];
-        pthread_t recv_thread;
+    struct sockaddr_in server_address;
+    char string[MESSAGE_LENGTH];
+    pthread_t recv_thread;
 
-        // socket()
-        int client_socket = socket(AF_INET,SOCK_STREAM,0);
+    int client_socket = socket(AF_INET, SOCK_STREAM, 0);
+    if (client_socket < 0) {
+        snprintf(error_out, 64, "Socket creation failed");
+        return -1;
+    }
 
-        bzero((char *)&server_address,sizeof(server_address));
-        server_address.sin_family = AF_INET;
-        server_address.sin_port = htons(atoi(argv[2]));
-        server_address.sin_addr.s_addr = inet_addr(argv[1]);
+    int flags = fcntl(client_socket, F_GETFL, 0);
+    fcntl(client_socket, F_SETFL, flags | O_NONBLOCK);
 
-        // connect()
-        if (connect(client_socket, (struct sockaddr *)&server_address, sizeof(server_address)) < 0) {
-            perror("Connection failed (is the server running?)");
-            close(client_socket);
-            exit(1);
-        }
+    bzero((char *)&server_address, sizeof(server_address));
+    server_address.sin_family = AF_INET;
+    server_address.sin_port = htons(port);
+    server_address.sin_addr.s_addr = inet_addr(ip);
 
-        // get pieces sequence seed from server
-        int bytes_received = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
-        if (bytes_received <= 0) {
-            perror("Failed to receive initial seed from server");
-            close(client_socket);
-            exit(1);
-        }
+    int res = connect(client_socket, (struct sockaddr *)&server_address, sizeof(server_address));
+    if (res < 0 && errno != EINPROGRESS) {
+        snprintf(error_out, 64, "Connection refused");
+        close(client_socket);
+        return -1;
+    }
 
-        printf("SEED: %s\n", string); 
+    fd_set myset;
+    struct timeval tv;
+    FD_ZERO(&myset);
+    FD_SET(client_socket, &myset);
+    tv.tv_sec = 2;
+    tv.tv_usec = 0;
 
-        // recv thread
-        ThreadArgs *thread_args = malloc(sizeof(ThreadArgs));
-        thread_args->client_socket = client_socket;
-        thread_args->opponent_state = opponent_state;
-        pthread_create(&recv_thread, NULL, recv_from_server_thread, (void *)thread_args);
-        return client_socket;
+    res = select(client_socket + 1, NULL, &myset, NULL, &tv);
+    if (res <= 0) {
+        snprintf(error_out, 64, "Connection timed out");
+        close(client_socket);
+        return -1;
+    }
+
+    fcntl(client_socket, F_SETFL, flags);
+
+    int bytes_received = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
+    if (bytes_received <= 0) {
+        snprintf(error_out, 64, "Failed to receive seed");
+        close(client_socket);
+        return -1;
+    }
+
+    ThreadArgs *thread_args = malloc(sizeof(ThreadArgs));
+    thread_args->client_socket = client_socket;
+    thread_args->opponent_state = opponent_state;
+    pthread_create(&recv_thread, NULL, recv_from_server_thread, (void *)thread_args);
+
+    return client_socket;
 }
 
 int
 main(int argc, char **argv)
 {
-        if (argc != 3)
+    char string[MESSAGE_LENGTH];
+    PlayerState curr_state = { 0 };
+    PlayerState opponent_state = { 0 };
+    int client_socket = -1;
+
+    InitWindow(WINDOW_W, WINDOW_H, "Multiplayer Tetris");
+    SetTargetFPS(60);
+
+    Menu menu = { 
+        .textBox = (Rectangle){ WINDOW_W/2.0f - 100, 100, 225, 50 },
+        .textBox2 = (Rectangle){ WINDOW_W/2.0f - 100, 200, 225, 50 },
+        .textBox3 = (Rectangle){ WINDOW_W/2.0f - 100, 300, 225, 50 },
+        .is_active = true,
+        .state = MENU_STATE_INPUT,
+        .letterCount = 0,
+        .letterCount2 = 0,
+        .mouseOnText = false,
+        .mouseOnText2 = false,
+        .framesCounter = 0
+    };
+    menu.server[0] = '\0';
+    menu.port[0] = '\0';
+
+    spawn_tetromino(&curr_state.tetromino, curr_state.playfield);
+
+    while (!WindowShouldClose())
+    {
+        if (menu.is_active)
         {
-                printf("%s <server_ip> <server_port>\n", argv[0]);
-                return 1;
-        }
+            update_menu(&menu);
 
-        char string[MESSAGE_LENGTH];
-        PlayerState curr_state = { 0 };
-        PlayerState opponent_state = { 0 };
-        int client_socket;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), menu.textBox3))
+            {
+                menu.state = MENU_STATE_CONNECTING;
+                render_menu(menu);
 
-        /*
-        Menu menu = { 
-            .textBox = (Rectangle){ WINDOW_W/2.0f - 100, 100, 225, 50 },
-            .textBox2 = (Rectangle){ WINDOW_W/2.0f - 100, 200, 225, 50 },
-            .textBox3 = (Rectangle){ WINDOW_W/2.0f - 100, 300, 225, 50 }
-        };
+                int port_num = atoi(menu.port);
+                client_socket = try_connect_server(menu.server, port_num, &opponent_state, menu.error_message);
 
-        menu.is_active = true;
-        menu.letterCount = 0;
-        menu.letterCount2 = 0;
-        menu.mouseOnText = false;
-        menu.mouseOnText2 = false;
-        menu.framesCounter = 0;
-        menu.server[0] = '\0';
-        */
-
-        printf("Nome do jogador: ");
-        scanf("%s", curr_state.name);
-
-        client_socket = set_server_connection(argv, &opponent_state);
-
-        InitWindow(WINDOW_W, WINDOW_H, "Multiplayer Tetris");
-        SetTargetFPS(30);
-
-        spawn_tetromino(&curr_state.tetromino, curr_state.playfield);
-        while (!WindowShouldClose())
-        {
-                /*
-                if (menu.is_active)
+                if (client_socket >= 0)
                 {
-                    update_menu(&menu);
-
-                    BeginDrawing();
-                    ClearBackground(RAYWHITE);
-
-                    render_menu(menu);
-
-                    EndDrawing();
-                    continue;
+                    menu.is_active = false; // Successfully connected, enter game loop!
                 }
-                */
+                else
+                {
+                    menu.state = MENU_STATE_ERROR; // Show error message on menu
+                }
+            }
 
-                resolve_user_input(curr_state.playfield, &curr_state.tetromino, get_user_input());
-                GameEvent event = update_tetromino_position(GetFrameTime(), curr_state.playfield, &curr_state.tetromino, &curr_state.score);
-
-                curr_state.next_piece_type = (curr_state.tetromino.type + 1) % TETROMINO_TYPE;
-                curr_state.event = event;
-
-                // send player state to server per frame
-                serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
-                send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
-                printf("SEND TO SERVER: %s\n", string);
-
-                BeginDrawing();
-                ClearBackground(RAYWHITE);
-
-                render_game(&curr_state, &opponent_state);
-
-                EndDrawing();
+            render_menu(menu);
+            continue;
         }
-        CloseWindow();
 
-        close(client_socket);
-        return 0;
+        resolve_user_input(curr_state.playfield, &curr_state.tetromino, get_user_input());
+        GameEvent event = update_tetromino_position(GetFrameTime(), curr_state.playfield, &curr_state.tetromino, &curr_state.score);
+
+        curr_state.next_piece_type = (curr_state.tetromino.type + 1) % TETROMINO_TYPE;
+        curr_state.event = event;
+        // todo: let server assign player names
+        snprintf(curr_state.name, sizeof(curr_state.name), "Player");
+
+        serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
+        send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+
+        render_game(&curr_state, &opponent_state);
+    }
+
+    CloseWindow();
+    if (client_socket != -1) close(client_socket);
+    return 0;
 }

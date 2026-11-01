@@ -487,7 +487,8 @@ resolve_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
     }
 }
 
-GameEvent update_tetromino_position(const double deltatime,
+GameEvent
+update_tetromino_position(const double deltatime,
         char playfield[PLAYFIELD_H][PLAYFIELD_W],
         Tetromino* curr_tetromino,
         int *score)
@@ -517,4 +518,3 @@ GameEvent update_tetromino_position(const double deltatime,
 
     return event;
 }
-
