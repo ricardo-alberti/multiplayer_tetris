@@ -27,12 +27,12 @@ typedef enum {
 } Command;
 
 typedef enum {
-    NONE = 0,
+    GAME_OVER = 0,
     SINGLE_CLEAR_LINE,
     DOUBLE_CLEAR_LINE,
     TRIPLE_CLEAR_LINE,
     TETRIS_CLEAR_LINE,
-    GAME_OVER
+    NONE
 } GameEvent;
 
 typedef struct {
@@ -65,5 +65,6 @@ GameEvent spawn_tetromino(Tetromino* curr_tetromino, const char playfield[PLAYFI
 void add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int num_lines);
 void resolve_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino, Command command); // Added semicolon
 GameEvent update_tetromino_position(const double deltatime, char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino, int* score);
+void reset_state(PlayerState* state);
 
 #endif

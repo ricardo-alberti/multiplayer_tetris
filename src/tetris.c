@@ -518,3 +518,10 @@ update_tetromino_position(const double deltatime,
 
     return event;
 }
+
+void
+reset_state(PlayerState* state)
+{
+        memset(state->playfield, 0, sizeof(state->playfield[0][0]) * PLAYFIELD_W * PLAYFIELD_H);
+        spawn_tetromino(&state->tetromino, state->playfield);
+}
