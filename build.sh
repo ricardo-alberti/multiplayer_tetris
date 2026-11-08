@@ -7,8 +7,6 @@ rm -f tetris_server tetris_client
 
 gcc src/server.c -Wall -o tetris_server
 gcc src/tetris.c src/client.c \
-    -Isrc \
-    -Iexternal/raylib/src \
     -lraylib -lGL -lm -lpthread -ldl -lrt -lX11 \
     -Wall \
     -o tetris_client

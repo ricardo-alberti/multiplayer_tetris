@@ -155,8 +155,6 @@ main(int argc, char **argv)
     fill_menu_fields_with_args(argc, argv, &menu);
 
     InitWindow(WINDOW_W, WINDOW_H, "Multiplayer Tetris");
-    SetTargetFPS(60);
-
     spawn_tetromino(&curr_state.tetromino, curr_state.playfield);
 
     while (!WindowShouldClose())

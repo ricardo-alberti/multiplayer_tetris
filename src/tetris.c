@@ -217,19 +217,26 @@ serialize_player_state_to_string(const PlayerState *state, char *string, size_t 
         }
 }
 
-void deserialize_string_to_player_state(const char *string, PlayerState *state)
+void
+deserialize_string_to_player_state(const char *string, PlayerState *state)
 {
+    if (string == NULL || string[0] == '\0') {
+        memset(state, 0, sizeof(PlayerState));
+        return;
+    }
+
     int temp_event;
     int matched = sscanf(string, "%s %d %d %d %d %d %d %d", 
-            state->name, &state->score, &state->next_piece_type, &temp_event,
-            &state->tetromino.x, &state->tetromino.y, &state->tetromino.type, &state->tetromino.rotation);
+        state->name, &state->score, &state->next_piece_type, &temp_event,
+        &state->tetromino.x, &state->tetromino.y, &state->tetromino.type, &state->tetromino.rotation);
 
-    // If sscanf didn't match all fields, abort to prevent garbage values
-    if (matched < 8) return;
+    if (matched < 8) {
+        memset(state, 0, sizeof(PlayerState));
+        return;
+    }
 
     state->event = (GameEvent)temp_event;
 
-    // Ensure type bounds are safe
     if (state->tetromino.type < 0 || state->tetromino.type >= TETROMINO_TYPE) {
         state->tetromino.type = 0;
     }

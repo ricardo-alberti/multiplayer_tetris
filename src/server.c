@@ -11,7 +11,6 @@
 
 #define CONNECTIONS 2
 #define MESSAGE_LENGTH 300
-#define PLAYER_NAME_LENGTH 16
 
 typedef struct {
     int players_count;
@@ -23,6 +22,7 @@ typedef struct {
     int player_id;
     Sockets* sockets;
 } ThreadArgs;
+
 
 void*
 communicate_with_client(void* args)
@@ -40,11 +40,16 @@ communicate_with_client(void* args)
         printf("Aguardando Jogador %d conectar...\n", player_id + 1);
         sockets->client_socket[player_id] = accept(server_socket,
                 (struct sockaddr*) &client_address, &client_address_length);
+        
+        // todo: add mutex
         sockets->players_count += 1;
         int client_socket = sockets->client_socket[player_id];
         printf("Jogador %d conectado! Total: %d\n", player_id + 1, sockets->players_count);
 
-        while (sockets->players_count < CONNECTIONS);
+        while (sockets->players_count < CONNECTIONS)
+        {
+            usleep(10000); 
+        }
 
         printf("Jogador %d liberado para jogar!\n", player_id + 1);
 
@@ -54,30 +59,47 @@ communicate_with_client(void* args)
 
         while (1)
         {
-            //PlayerState state;
             int other_player_id = (player_id + 1) % CONNECTIONS;
+
+            fd_set read_fds;
+            FD_ZERO(&read_fds);
+            FD_SET(client_socket, &read_fds);
+
+            struct timeval timeout;
+            timeout.tv_sec = 3;
+            timeout.tv_usec = 0;
+
+            int activity = select(client_socket + 1, &read_fds, NULL, NULL, &timeout);
+            if (activity < 0) {
+                perror("select error");
+                break;
+            }
+            else if (activity == 0) {
+                printf("Jogador %d parou de enviar updates (Timeout)!\n", player_id + 1);
+                break;
+            }
+
             int bytes = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
             if (bytes <= 0) 
             {
                 printf("Jogador %d desconectado!\n", player_id + 1);
-                memset(string, 0, MESSAGE_LENGTH);
-                send(sockets->client_socket[other_player_id], string, (strlen(string) + 1) * sizeof(char), 0);
-                printf("Enviado para o Jogador % d: %s\n", other_player_id + 1, string);
                 break;
             }
 
             printf("Recebido do Jogador %d: %s\n", player_id + 1, string);
-            //deserialize_string_to_player_state(string, &state);
-            //print_player_state(&state);
 
-            //send to the other player
             send(sockets->client_socket[other_player_id], string, (strlen(string) + 1) * sizeof(char), 0);
-            printf("Enviado para o Jogador % d: %s\n", other_player_id + 1, string);
+            printf("Enviado para o Jogador %d: %s\n", other_player_id + 1, string);
         }
+
+        int other_player_id = (player_id + 1) % CONNECTIONS;
+        memset(string, 0, MESSAGE_LENGTH);
+        send(sockets->client_socket[other_player_id], string, (strlen(string) + 1) * sizeof(char), 0);
 
         sockets->players_count = 0;
         close(client_socket);
     }
+
     free(t_args);
     return NULL;
 }
@@ -100,7 +122,7 @@ main(int argc, char **argv)
     Sockets sockets = { 
         .players_count = 0,
         .server_socket = server_socket,
-        .client_socket = { 0 },
+        .client_socket = { 0 }
     };
 
     int opt = 1;
