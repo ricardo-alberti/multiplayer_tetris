@@ -7,7 +7,6 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <pthread.h>
-//#include "tetris.h"
 
 #define CONNECTIONS 2
 #define MESSAGE_LENGTH 300

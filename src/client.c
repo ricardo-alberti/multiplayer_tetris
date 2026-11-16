@@ -157,6 +157,7 @@ main(int argc, char **argv)
     InitWindow(WINDOW_W, WINDOW_H, "Multiplayer Tetris");
     spawn_tetromino(&curr_state.tetromino, curr_state.playfield);
 
+    SetTargetFPS(30);
     while (!WindowShouldClose())
     {
         // game over menu
@@ -218,6 +219,8 @@ main(int argc, char **argv)
 
         serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
         send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+
+        add_garbage_lines(curr_state.playfield, opponent_state.event);
 
         render_game(&curr_state, &opponent_state);
     }

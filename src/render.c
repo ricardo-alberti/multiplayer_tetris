@@ -366,7 +366,7 @@ render_game_over_menu(GameEvent player_event, GameEvent opponent_event)
     if (player_event == GAME_OVER)
         DrawText("YOU LOSE", WINDOW_W/2 - 100, WINDOW_H/2 - 20, 40, RED);
     else
-        DrawText("YOU WON", WINDOW_W/2 - 100, WINDOW_H/2 - 20, 40, RED);
+        DrawText("YOU WIN", WINDOW_W/2 - 100, WINDOW_H/2 - 20, 40, RED);
 
     DrawText("Press SPACE to leave", WINDOW_W/2 - 100, WINDOW_H/2 + 20, 20, BLACK);
     EndDrawing();

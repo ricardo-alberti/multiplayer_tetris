@@ -2,205 +2,6 @@
 #include <stdlib.h>
 #include "tetris.h"
 
-const char shape[TETROMINO_TYPE][TETROMINO_ROTATION][TETROMINO_H][TETROMINO_W] = 
-{
-    // T-Tetromino
-    {
-        {
-            { 0, 1, 0, 0 },
-            { 1, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 } 
-        },
-        { 
-            { 0, 1, 0, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 0, 0, 0 } 
-        },
-        { 
-            { 0, 0, 0, 0 },
-            { 1, 1, 1, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 0, 0, 0 } 
-        },
-        { 
-            { 0, 1, 0, 0 },
-            { 1, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 0, 0, 0 } 
-        }
-    },
-
-    // I-Tetromino
-    {
-        {
-            { 0, 0, 0, 0 },
-            { 1, 1, 1, 1 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 0, 1, 0 },
-            { 0, 0, 1, 0 },
-            { 0, 0, 1, 0 },
-            { 0, 0, 1, 0 }
-        },
-        {
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 },
-            { 1, 1, 1, 1 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 1, 0, 0 }
-        }
-    },
-
-    // J-Tetromino
-    {
-        {
-            { 1, 0, 0, 0 },
-            { 1, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 1, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 0, 0, 0 },
-            { 1, 1, 1, 0 },
-            { 0, 0, 1, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 1, 1, 0, 0 },
-            { 0, 0, 0, 0 }
-        }
-    },
-
-    // L-Tetromino
-    {
-        {
-            { 0, 0, 1, 0 },
-            { 1, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 0, 0, 0 },
-            { 1, 1, 1, 0 },
-            { 1, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 1, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 0, 0, 0 }
-        }
-    },
-
-    // O-Tetromino
-    {
-        {
-            { 0, 1, 1, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 1, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 1, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 1, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        }
-    },
-
-    // S-Tetromino
-    {
-        {
-            { 0, 1, 1, 0 },
-            { 1, 1, 0, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 0, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 1, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 0, 0, 0 },
-            { 0, 1, 1, 0 },
-            { 1, 1, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 1, 0, 0, 0 },
-            { 1, 1, 0, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 0, 0, 0 }
-        }
-    },
-
-    // Z-Tetromino
-    {
-        {
-            { 1, 1, 0, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 0, 1, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 1, 0, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 0, 0, 0 },
-            { 1, 1, 0, 0 },
-            { 0, 1, 1, 0 },
-            { 0, 0, 0, 0 }
-        },
-        {
-            { 0, 1, 0, 0 },
-            { 1, 1, 0, 0 },
-            { 1, 0, 0, 0 },
-            { 0, 0, 0, 0 }
-        }
-    }
-};
-
 void
 serialize_player_state_to_string(const PlayerState *state, char *string, size_t max_length)
 {
@@ -275,8 +76,7 @@ print_player_state(const PlayerState *state)
         }
 }
 
-
-void
+static void
 draw_tetromino(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAYFIELD_W])
 {
     for (int i = 0; i < TETROMINO_H; ++i)
@@ -326,7 +126,7 @@ print_playfield(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
         }
 }
 
-bool
+static bool
 detect_collision(const Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W])
 {
     for (int i = 0; i < TETROMINO_H; ++i)
@@ -365,7 +165,7 @@ spawn_tetromino(Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLA
     return NONE;
 }
 
-GameEvent
+static GameEvent
 clear_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int *score)
 {
     int lines_cleared = 0;
@@ -423,21 +223,35 @@ clear_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int *score)
 }
 
 void
-add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int num_lines)
+add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], GameEvent event)
 {
+    int num_lines = 0;
+
+    switch (event)
+    {
+        case SINGLE_CLEAR_LINE: num_lines = 1; break;
+        case DOUBLE_CLEAR_LINE: num_lines = 2; break;
+        case TRIPLE_CLEAR_LINE: num_lines = 3; break;
+        case TETRIS_CLEAR_LINE: num_lines = 4; break;
+        default: return;
+    }
+
+    if (num_lines > PLAYFIELD_H) num_lines = PLAYFIELD_H;
+
     for (int i = 0; i < num_lines; ++i)
     {
-        for (int j = 0; j < PLAYFIELD_W; ++j)
-        {
-            playfield[0][j] = (j == rand() % PLAYFIELD_W) ? 0 : 1;
-        }
-
         for (int k = 0; k < PLAYFIELD_H - 1; ++k)
         {
             for (int j = 0; j < PLAYFIELD_W; ++j)
             {
                 playfield[k][j] = playfield[k + 1][j];
             }
+        }
+
+        int hole = rand() % PLAYFIELD_W;
+        for (int j = 0; j < PLAYFIELD_W; ++j)
+        {
+            playfield[PLAYFIELD_H - 1][j] = (j == hole) ? 0 : 1;
         }
     }
 }
