@@ -45,10 +45,7 @@ communicate_with_client(void* args)
         int client_socket = sockets->client_socket[player_id];
         printf("Jogador %d conectado! Total: %d\n", player_id + 1, sockets->players_count);
 
-        while (sockets->players_count < CONNECTIONS)
-        {
-            usleep(10000); 
-        }
+        while (sockets->players_count < CONNECTIONS);
 
         printf("Jogador %d liberado para jogar!\n", player_id + 1);
 

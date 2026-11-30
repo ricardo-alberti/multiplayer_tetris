@@ -359,7 +359,6 @@ update_game_over_menu(bool* main_menu, GameEvent* player_event, GameEvent* oppon
 void
 render_game_over_menu(GameEvent player_event, GameEvent opponent_event)
 {
-    // render
     BeginDrawing();
     ClearBackground(RAYWHITE);
 

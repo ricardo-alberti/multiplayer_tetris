@@ -261,8 +261,4 @@ void add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], GameEvent num_l
 void resolve_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino, Command command); // Added semicolon
 void reset_state(PlayerState* state);
 
-//static void draw_tetromino(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAYFIELD_W]);
-//static bool detect_collision(const Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W]);
-//static GameEvent clear_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int *score);
-
 #endif

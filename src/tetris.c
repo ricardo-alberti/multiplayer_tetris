@@ -5,23 +5,24 @@
 void
 serialize_player_state_to_string(const PlayerState *state, char *string, size_t max_length)
 {
-        int offset = snprintf(string, max_length, "%s %d %d %d %d %d %d %d", 
-                state->name, state->score, state->next_piece_type, state->event,
-                state->tetromino.x, state->tetromino.y, state->tetromino.type, state->tetromino.rotation);
-        
-        for (int i = 0; i < PLAYFIELD_H && offset < (int)max_length; i++)
-        {
-                for (int j = 0; j < PLAYFIELD_W && offset < (int)max_length; j++)
-                {
-                        offset += snprintf(string + offset, max_length - offset, "%d", state->playfield[i][j]);
-                }
-        }
+    int offset = snprintf(string, max_length, "%s %d %d %d %d %d %d %d", 
+            state->name, state->score, state->next_piece_type, state->event,
+            state->tetromino.x, state->tetromino.y, state->tetromino.type, state->tetromino.rotation);
+    
+    for (int i = 0; i < PLAYFIELD_H && offset < (int)max_length; i++)
+    {
+            for (int j = 0; j < PLAYFIELD_W && offset < (int)max_length; j++)
+            {
+                    offset += snprintf(string + offset, max_length - offset, "%d", state->playfield[i][j]);
+            }
+    }
 }
 
 void
 deserialize_string_to_player_state(const char *string, PlayerState *state)
 {
-    if (string == NULL || string[0] == '\0') {
+    if (string == NULL || string[0] == '\0')
+    {
         memset(state, 0, sizeof(PlayerState));
         return;
     }
@@ -31,17 +32,20 @@ deserialize_string_to_player_state(const char *string, PlayerState *state)
         state->name, &state->score, &state->next_piece_type, &temp_event,
         &state->tetromino.x, &state->tetromino.y, &state->tetromino.type, &state->tetromino.rotation);
 
-    if (matched < 8) {
+    if (matched < 8)
+    {
         memset(state, 0, sizeof(PlayerState));
         return;
     }
 
     state->event = (GameEvent)temp_event;
 
-    if (state->tetromino.type < 0 || state->tetromino.type >= TETROMINO_TYPE) {
+    if (state->tetromino.type < 0 || state->tetromino.type >= TETROMINO_TYPE)
+    {
         state->tetromino.type = 0;
     }
-    if (state->tetromino.rotation < 0 || state->tetromino.rotation >= TETROMINO_ROTATION) {
+    if (state->tetromino.rotation < 0 || state->tetromino.rotation >= TETROMINO_ROTATION)
+    {
         state->tetromino.rotation = 0;
     }
 
@@ -51,7 +55,8 @@ deserialize_string_to_player_state(const char *string, PlayerState *state)
         for (int j = 0; j < PLAYFIELD_W; j++)
         {
             int index = i * PLAYFIELD_W + j;
-            if (playfield_str >= string && playfield_str[index] >= '0' && playfield_str[index] <= '9') {
+            if (playfield_str >= string && playfield_str[index] >= '0' && playfield_str[index] <= '9')
+            {
                 state->playfield[i][j] = playfield_str[index] - '0';
             }
         }
@@ -94,36 +99,6 @@ draw_tetromino(const Tetromino* curr_tetromino, char playfield[PLAYFIELD_H][PLAY
             }
         }
     }
-}
-
-void 
-print_playfield(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
-        const Tetromino* curr_tetromino)
-{
-        // clear screen
-        printf("\033[H\033[J");
-
-        char temp_playfield[PLAYFIELD_H][PLAYFIELD_W];
-
-        // copy playfield to temp_playfield
-        for (int i = 0; i < PLAYFIELD_H; ++i)
-        {
-            for (int j = 0; j < PLAYFIELD_W; ++j)
-            {
-                    temp_playfield[i][j] = playfield[i][j];
-            }
-        }
-
-        draw_tetromino(curr_tetromino, temp_playfield);
-
-        for (int i = 0; i < PLAYFIELD_H; ++i)
-        {
-                for (int j = 0; j < PLAYFIELD_W; ++j)
-                {
-                        printf("%c ", temp_playfield[i][j] == 1 ? '@' : '_' );
-                }
-                printf("\n");
-        }
 }
 
 static bool
@@ -340,9 +315,40 @@ update_tetromino_position(const double deltatime,
     return event;
 }
 
-void
+inline void
 reset_state(PlayerState* state)
 {
-        memset(state->playfield, 0, sizeof(state->playfield[0][0]) * PLAYFIELD_W * PLAYFIELD_H);
-        spawn_tetromino(&state->tetromino, state->playfield);
+    *state = (PlayerState) {.event = NONE };
 }
+
+/*
+void 
+print_playfield(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
+        const Tetromino* curr_tetromino)
+{
+        // clear screen
+        printf("\033[H\033[J");
+
+        char temp_playfield[PLAYFIELD_H][PLAYFIELD_W];
+
+        // copy playfield to temp_playfield
+        for (int i = 0; i < PLAYFIELD_H; ++i)
+        {
+            for (int j = 0; j < PLAYFIELD_W; ++j)
+            {
+                    temp_playfield[i][j] = playfield[i][j];
+            }
+        }
+
+        draw_tetromino(curr_tetromino, temp_playfield);
+
+        for (int i = 0; i < PLAYFIELD_H; ++i)
+        {
+                for (int j = 0; j < PLAYFIELD_W; ++j)
+                {
+                        printf("%c ", temp_playfield[i][j] == 1 ? '@' : '_' );
+                }
+                printf("\n");
+        }
+}
+*/

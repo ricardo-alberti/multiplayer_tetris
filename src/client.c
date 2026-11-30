@@ -5,9 +5,10 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <errno.h>
-#include <raylib.h>
 #include <pthread.h>
 #include <semaphore.h>
+
+#include <raylib.h>
 
 #include "tetris.h"
 #include "render.c"
@@ -20,8 +21,164 @@ typedef struct {
     PlayerState *curr_state;
 } ThreadArgs;
 
-Command
-get_user_input()
+static Command get_user_input();
+static void* recv_from_server_thread(void *args);
+static int try_connect_server(const char *ip, int port, char *error_out);
+static inline void run_main_menu(Menu *menu, PlayerState* player_state, PlayerState* opponent_state, int* client_socket, pthread_t* thread);
+
+int
+main(int argc, char **argv)
+{
+    char string[MESSAGE_LENGTH];
+    int client_socket = -1;
+    pthread_t recv_thread;
+
+    // init playerstates
+    PlayerState curr_state = (PlayerState) {.event = NONE};
+    PlayerState opponent_state = (PlayerState) {.event = NONE };
+    spawn_tetromino(&curr_state.tetromino, curr_state.playfield);
+
+    // init main menu
+    Menu menu = { 0 };
+    menu.is_active = true;
+    update_menu_layout(&menu);
+    fill_menu_fields_with_args(argc, argv, &menu);
+
+    // init audio device
+    InitAudioDevice();              
+    Music music = LoadMusicStream("resources/tetris_theme.mp3");
+    PlayMusicStream(music);
+
+    InitWindow(WINDOW_W, WINDOW_H, "Multiplayer Tetris");
+    SetTargetFPS(30);
+    while (!WindowShouldClose())
+    {
+        // game over menu
+        if (curr_state.event == GAME_OVER || opponent_state.event == GAME_OVER)
+        {
+            update_game_over_menu(&menu.is_active, &curr_state.event, &opponent_state.event);
+            render_game_over_menu(curr_state.event, opponent_state.event);
+            continue;
+        }
+
+        // main menu
+        if (menu.is_active)
+        {
+            run_main_menu(&menu, &curr_state, &opponent_state, &client_socket, &recv_thread);
+            continue;
+        }
+
+        UpdateMusicStream(music);
+
+        // update game based on user input
+        resolve_user_input(curr_state.playfield, &curr_state.tetromino, get_user_input());
+        curr_state.next_piece_type = (curr_state.tetromino.type + 1) % TETROMINO_TYPE;
+        curr_state.event = update_tetromino_position(GetFrameTime(), curr_state.playfield, &curr_state.tetromino, &curr_state.score);
+
+        // serialize player state and send to server
+        serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
+        send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+
+        add_garbage_lines(curr_state.playfield, opponent_state.event);
+
+        render_game(&curr_state, &opponent_state);
+    }
+
+    UnloadMusicStream(music);   // Unload music stream buffers from RAM
+    CloseAudioDevice();         // Close audio device (music streaming is automatically stopped)
+
+    CloseWindow();
+    return 0;
+}
+
+static void*
+recv_from_server_thread(void *args)
+{
+    ThreadArgs *thread_args = (ThreadArgs *)args;
+    int client_socket = thread_args->client_socket;
+
+    while (thread_args->opponent_state->event != GAME_OVER && thread_args->curr_state->event != GAME_OVER) {
+        char string[MESSAGE_LENGTH] = { 0 };
+
+        int bytes = recv(client_socket, string, (MESSAGE_LENGTH - 1) * sizeof(char), 0);
+        if (bytes > 0) {
+            string[bytes] = '\0';
+            printf("RECV FROM SERVER: %s\n", string);
+            deserialize_string_to_player_state(string, thread_args->opponent_state);
+            continue;
+        }
+
+        // player disconnected = GAME_OVER
+        thread_args->opponent_state->event = GAME_OVER;
+    }
+
+    close(client_socket);
+    free(thread_args);
+    return NULL;
+}
+
+static int
+try_connect_server(const char *ip, int port, char *error_out)
+{
+    struct sockaddr_in server_address;
+    char string[MESSAGE_LENGTH];
+
+    int client_socket = socket(AF_INET, SOCK_STREAM, 0);
+    if (client_socket < 0)
+    {
+        snprintf(error_out, 64, "Socket creation failed");
+        return -1;
+    }
+
+    int flags = fcntl(client_socket, F_GETFL, 0);
+    fcntl(client_socket, F_SETFL, flags | O_NONBLOCK);
+
+    bzero((char *)&server_address, sizeof(server_address));
+    server_address.sin_family = AF_INET;
+    server_address.sin_port = htons(port);
+    server_address.sin_addr.s_addr = inet_addr(ip);
+
+    int res = connect(client_socket,
+            (struct sockaddr *)&server_address,
+            sizeof(server_address));
+
+    if (res < 0 && errno != EINPROGRESS)
+    {
+        snprintf(error_out, 64, "Connection refused");
+        close(client_socket);
+        return -1;
+    }
+
+    fd_set myset;
+    struct timeval tv;
+    FD_ZERO(&myset);
+    FD_SET(client_socket, &myset);
+    tv.tv_sec = 2;
+    tv.tv_usec = 0;
+
+    // test connection
+    res = select(client_socket + 1, NULL, &myset, NULL, &tv);
+    if (res <= 0)
+    {
+        snprintf(error_out, 64, "Connection timed out");
+        close(client_socket);
+        return -1;
+    }
+
+    // non blocking recv
+    fcntl(client_socket, F_SETFL, flags);
+    int bytes_received = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
+    if (bytes_received <= 0)
+    {
+        snprintf(error_out, 64, "Failed to receive seed");
+        close(client_socket);
+        return -1;
+    }
+
+    return client_socket;
+}
+
+static Command get_user_input()
 {
     Command command = NOP;
 
@@ -53,179 +210,39 @@ get_user_input()
     return command;
 }
 
-void*
-recv_from_server_thread(void *args)
+static inline void
+run_main_menu(Menu *menu, PlayerState* player_state,
+        PlayerState* opponent_state, int* client_socket, pthread_t* recv_thread)
 {
-    ThreadArgs *thread_args = (ThreadArgs *)args;
-    int client_socket = thread_args->client_socket;
+    update_menu(menu);
 
-    while (thread_args->opponent_state->event != GAME_OVER
-            && thread_args->curr_state->event != GAME_OVER)
+    // find match button pressed
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
+        && CheckCollisionPointRec(GetMousePosition(), menu->textBoxButton))
     {
-        char string[MESSAGE_LENGTH] = { 0 };
+        menu->state = MENU_STATE_CONNECTING;
+        //render_menu(menu);
 
-        int bytes = recv(client_socket, string, (MESSAGE_LENGTH - 1) * sizeof(char), 0);
-        if (bytes > 0)
+        *client_socket = try_connect_server(menu->server, atoi(menu->port), menu->error_message);
+        menu->state = MENU_STATE_ERROR;
+        if (client_socket >= 0)
         {
-            string[bytes] = '\0';
-            printf("RECV FROM SERVER: %s\n", string);
-            deserialize_string_to_player_state(string, thread_args->opponent_state);
-            continue;
+            menu->is_active = false;
+            menu->state = MENU_STATE_INPUT;
+
+            reset_state(player_state);
+            snprintf(player_state->name, sizeof(player_state->name), menu->name);
+
+            // listen server
+            ThreadArgs *thread_args = malloc(sizeof(ThreadArgs));
+            thread_args->client_socket = *client_socket;
+            thread_args->opponent_state = opponent_state;
+            thread_args->curr_state = player_state;
+            pthread_create(recv_thread, NULL, recv_from_server_thread, (void*) thread_args);
+            return;
         }
 
-        // player disconnected = GAME_OVER
-        thread_args->opponent_state->event = GAME_OVER;
     }
 
-    free(thread_args);
-    return NULL;
-}
-
-int
-try_connect_server(const char *ip, int port, char *error_out)
-{
-    struct sockaddr_in server_address;
-    char string[MESSAGE_LENGTH];
-
-    int client_socket = socket(AF_INET, SOCK_STREAM, 0);
-    if (client_socket < 0) {
-        snprintf(error_out, 64, "Socket creation failed");
-        return -1;
-    }
-
-    int flags = fcntl(client_socket, F_GETFL, 0);
-    fcntl(client_socket, F_SETFL, flags | O_NONBLOCK);
-
-    bzero((char *)&server_address, sizeof(server_address));
-    server_address.sin_family = AF_INET;
-    server_address.sin_port = htons(port);
-    server_address.sin_addr.s_addr = inet_addr(ip);
-
-    int res = connect(client_socket,
-            (struct sockaddr *)&server_address,
-            sizeof(server_address));
-
-    if (res < 0 && errno != EINPROGRESS) {
-        snprintf(error_out, 64, "Connection refused");
-        close(client_socket);
-        return -1;
-    }
-
-    fd_set myset;
-    struct timeval tv;
-    FD_ZERO(&myset);
-    FD_SET(client_socket, &myset);
-    tv.tv_sec = 2;
-    tv.tv_usec = 0;
-
-    res = select(client_socket + 1, NULL, &myset, NULL, &tv);
-    if (res <= 0) {
-        snprintf(error_out, 64, "Connection timed out");
-        close(client_socket);
-        return -1;
-    }
-
-    fcntl(client_socket, F_SETFL, flags);
-
-    int bytes_received = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
-    if (bytes_received <= 0) {
-        snprintf(error_out, 64, "Failed to receive seed");
-        close(client_socket);
-        return -1;
-    }
-
-    return client_socket;
-}
-
-int
-main(int argc, char **argv)
-{
-    char string[MESSAGE_LENGTH];
-    int client_socket = -1;
-    pthread_t recv_thread;
-
-    PlayerState curr_state = { 0 };
-    PlayerState opponent_state = { 0 };
-    Menu menu = { 0 };
-
-    opponent_state.event = NONE;
-    curr_state.event = NONE;
-    menu.is_active = true;
-    update_menu_layout(&menu);
-    fill_menu_fields_with_args(argc, argv, &menu);
-
-    InitWindow(WINDOW_W, WINDOW_H, "Multiplayer Tetris");
-    spawn_tetromino(&curr_state.tetromino, curr_state.playfield);
-
-    SetTargetFPS(30);
-    while (!WindowShouldClose())
-    {
-        // game over menu
-        if (curr_state.event == GAME_OVER || opponent_state.event == GAME_OVER)
-        {
-            // todo: do this only once
-            pthread_join(recv_thread, NULL);
-            close(client_socket);
-
-            update_game_over_menu(&menu.is_active,
-                    &curr_state.event,
-                    &opponent_state.event);
-
-            render_game_over_menu(curr_state.event, opponent_state.event);
-
-            continue;
-        }
-
-        // main menu
-        if (menu.is_active)
-        {
-            update_menu(&menu);
-
-            // find match button
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
-                && CheckCollisionPointRec(GetMousePosition(), menu.textBoxButton))
-            {
-                menu.state = MENU_STATE_CONNECTING;
-                render_menu(menu);
-
-                client_socket = try_connect_server(menu.server, 
-                        atoi(menu.port),
-                        menu.error_message);
-
-                menu.state = MENU_STATE_ERROR;
-                if (client_socket >= 0)
-                {
-                    reset_state(&curr_state);
-                    snprintf(curr_state.name, sizeof(curr_state.name), menu.name);
-                    menu.is_active = false;
-                    menu.state = MENU_STATE_INPUT;
-
-                    // listen server
-                    ThreadArgs *thread_args = malloc(sizeof(ThreadArgs));
-                    thread_args->client_socket = client_socket;
-                    thread_args->opponent_state = &opponent_state;
-                    thread_args->curr_state = &curr_state;
-                    pthread_create(&recv_thread, NULL, recv_from_server_thread, (void *)thread_args);
-                }
-            }
-
-            render_menu(menu);
-            continue;
-        }
-
-        resolve_user_input(curr_state.playfield, &curr_state.tetromino, get_user_input());
-        curr_state.next_piece_type = (curr_state.tetromino.type + 1) % TETROMINO_TYPE;
-        curr_state.event = update_tetromino_position(GetFrameTime(), curr_state.playfield, &curr_state.tetromino, &curr_state.score);
-
-        serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
-        send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
-
-        add_garbage_lines(curr_state.playfield, opponent_state.event);
-
-        render_game(&curr_state, &opponent_state);
-    }
-
-    CloseWindow();
-    if (client_socket != -1) close(client_socket);
-    return 0;
+    render_menu(*menu);
 }
