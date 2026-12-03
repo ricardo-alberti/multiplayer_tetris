@@ -10,6 +10,7 @@
 
 #define CONNECTIONS 2
 #define MESSAGE_LENGTH 300
+#define TETROMINO_TYPE 7
 
 typedef struct {
     int players_count;
@@ -18,17 +19,35 @@ typedef struct {
 } Sockets;
 
 typedef struct {
+    char seed[TETROMINO_TYPE];
     int player_id;
     Sockets* sockets;
 } ThreadArgs;
 
+static void
+generate_random_bag(char bag[TETROMINO_TYPE])
+{
+    for (int i = 0; i < TETROMINO_TYPE; ++i)
+    {
+        bag[i] = (char)('0' + i);
+    }
 
-void*
+    for (int i = TETROMINO_TYPE - 1; i > 0; --i)
+    {
+        int j = rand() % (i + 1);
+        char tmp = bag[i];
+        bag[i] = bag[j];
+        bag[j] = tmp;
+    }
+}
+
+static void*
 communicate_with_client(void* args)
 {
     ThreadArgs* t_args = (ThreadArgs*)args;
     Sockets* sockets = t_args->sockets;
     int player_id = t_args->player_id;
+
     int server_socket = sockets->server_socket;
     char string[MESSAGE_LENGTH];
     struct sockaddr_in client_address;
@@ -49,9 +68,11 @@ communicate_with_client(void* args)
 
         printf("Jogador %d liberado para jogar!\n", player_id + 1);
 
-        strcpy(string, "12345");
-        send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
-        printf("SEED ENVIADA PARA O JOGADOR: %d\n", player_id + 1);
+        char printable[TETROMINO_TYPE + 1];
+        memcpy(printable, t_args->seed, TETROMINO_TYPE);
+        printable[TETROMINO_TYPE] = '\0';
+        printf("SEED %s ENVIADA PARA O JOGADOR: %d\n", printable, player_id + 1);
+        send(client_socket, t_args->seed, strlen(t_args->seed) * sizeof(char), 0);
 
         while (1)
         {
@@ -132,11 +153,17 @@ main(int argc, char **argv)
     bind(server_socket, (struct sockaddr *)&server_address, sizeof(server_address));
     listen(server_socket, CONNECTIONS);
 
+    char seed[TETROMINO_TYPE];
+    generate_random_bag(seed);
+    printf("SEED CRIADA: %7s\n", seed);
+
     for(int i = 0; i < CONNECTIONS; ++i) 
     {
         ThreadArgs* t_args = malloc(sizeof(ThreadArgs));
         t_args->sockets = &sockets;
         t_args->player_id = i;
+
+        memcpy(t_args->seed, seed, TETROMINO_TYPE);
 
         pthread_create(&thread_id[i], NULL, communicate_with_client, (void *)t_args);
     }

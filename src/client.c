@@ -21,10 +21,17 @@ typedef struct {
     PlayerState *curr_state;
 } ThreadArgs;
 
+typedef struct {
+    char bag[TETROMINO_TYPE];
+    Menu *menu;
+    PlayerState *opponent_state;
+    PlayerState *curr_state;
+} GameContext;
+
 static Command get_user_input();
 static void* recv_from_server_thread(void *args);
-static int try_connect_server(const char *ip, int port, char *error_out);
-static inline void run_main_menu(Menu *menu, PlayerState* player_state, PlayerState* opponent_state, int* client_socket, pthread_t* thread);
+static int try_connect_server(const char *ip, int port, char *error_out, char seed[TETROMINO_TYPE]);
+static inline void run_main_menu(GameContext *ctx, int* client_socket, pthread_t* thread);
 
 int
 main(int argc, char **argv)
@@ -34,15 +41,21 @@ main(int argc, char **argv)
     pthread_t recv_thread;
 
     // init playerstates
-    PlayerState curr_state = (PlayerState) {.event = NONE};
+    PlayerState curr_state = (PlayerState) {.event = NONE };
     PlayerState opponent_state = (PlayerState) {.event = NONE };
-    spawn_tetromino(&curr_state.tetromino, curr_state.playfield);
+    spawn_tetromino(&curr_state.piece_idx, &curr_state.tetromino, curr_state.playfield);
 
     // init main menu
-    Menu menu = { 0 };
-    menu.is_active = true;
+    Menu menu = { .is_active = true };
     update_menu_layout(&menu);
     fill_menu_fields_with_args(argc, argv, &menu);
+
+    GameContext ctx = (GameContext) {
+        .bag = { 0 },
+        .menu = &menu,
+        .curr_state = &curr_state,
+        .opponent_state = &opponent_state
+    };
 
     // init audio device
     InitAudioDevice();              
@@ -64,7 +77,7 @@ main(int argc, char **argv)
         // main menu
         if (menu.is_active)
         {
-            run_main_menu(&menu, &curr_state, &opponent_state, &client_socket, &recv_thread);
+            run_main_menu(&ctx, &client_socket, &recv_thread);
             continue;
         }
 
@@ -72,14 +85,22 @@ main(int argc, char **argv)
 
         // update game based on user input
         resolve_user_input(curr_state.playfield, &curr_state.tetromino, get_user_input());
-        curr_state.next_piece_type = (curr_state.tetromino.type + 1) % TETROMINO_TYPE;
-        curr_state.event = update_tetromino_position(GetFrameTime(), curr_state.playfield, &curr_state.tetromino, &curr_state.score);
+        curr_state.event = update_tetromino_position(&curr_state.piece_idx,
+                GetFrameTime(),
+                curr_state.playfield,
+                &curr_state.tetromino,
+                &curr_state.score);
 
-        // serialize player state and send to server
-        serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
-        send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+        curr_state.tetromino.type = ctx.bag[curr_state.piece_idx] - '0';
 
-        add_garbage_lines(curr_state.playfield, opponent_state.event);
+        if (curr_state.event != NONE)
+        {
+            // serialize player state and send to server
+            serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
+            send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+        }
+
+        //add_garbage_lines(curr_state.playfield, opponent_state.event);
 
         render_game(&curr_state, &opponent_state);
     }
@@ -97,7 +118,9 @@ recv_from_server_thread(void *args)
     ThreadArgs *thread_args = (ThreadArgs *)args;
     int client_socket = thread_args->client_socket;
 
-    while (thread_args->opponent_state->event != GAME_OVER && thread_args->curr_state->event != GAME_OVER) {
+    while (thread_args->opponent_state->event != GAME_OVER
+        && thread_args->curr_state->event != GAME_OVER)
+    {
         char string[MESSAGE_LENGTH] = { 0 };
 
         int bytes = recv(client_socket, string, (MESSAGE_LENGTH - 1) * sizeof(char), 0);
@@ -118,7 +141,7 @@ recv_from_server_thread(void *args)
 }
 
 static int
-try_connect_server(const char *ip, int port, char *error_out)
+try_connect_server(const char *ip, int port, char *error_out, char seed[TETROMINO_TYPE])
 {
     struct sockaddr_in server_address;
     char string[MESSAGE_LENGTH];
@@ -167,7 +190,7 @@ try_connect_server(const char *ip, int port, char *error_out)
 
     // non blocking recv
     fcntl(client_socket, F_SETFL, flags);
-    int bytes_received = recv(client_socket, string, MESSAGE_LENGTH * sizeof(char), 0);
+    int bytes_received = recv(client_socket, string, (MESSAGE_LENGTH - 1) * sizeof(char), 0);
     if (bytes_received <= 0)
     {
         snprintf(error_out, 64, "Failed to receive seed");
@@ -175,6 +198,8 @@ try_connect_server(const char *ip, int port, char *error_out)
         return -1;
     }
 
+    memcpy(seed, string, TETROMINO_TYPE);
+    printf("SEED RECEBIDA: %s\n", seed);
     return client_socket;
 }
 
@@ -211,9 +236,12 @@ static Command get_user_input()
 }
 
 static inline void
-run_main_menu(Menu *menu, PlayerState* player_state,
-        PlayerState* opponent_state, int* client_socket, pthread_t* recv_thread)
+run_main_menu(GameContext *ctx, int* client_socket, pthread_t* recv_thread)
 {
+    Menu *menu = ctx->menu;
+    PlayerState* player_state = ctx->curr_state;
+    PlayerState* opponent_state = ctx->opponent_state;
+
     update_menu(menu);
 
     // find match button pressed
@@ -221,11 +249,13 @@ run_main_menu(Menu *menu, PlayerState* player_state,
         && CheckCollisionPointRec(GetMousePosition(), menu->textBoxButton))
     {
         menu->state = MENU_STATE_CONNECTING;
-        //render_menu(menu);
+        render_menu(*menu);
 
-        *client_socket = try_connect_server(menu->server, atoi(menu->port), menu->error_message);
+        // get client socket and seed
+        *client_socket = try_connect_server(menu->server, atoi(menu->port), menu->error_message, ctx->bag);
+
         menu->state = MENU_STATE_ERROR;
-        if (client_socket >= 0)
+        if (*client_socket >= 0)
         {
             menu->is_active = false;
             menu->state = MENU_STATE_INPUT;

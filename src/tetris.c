@@ -1,36 +1,89 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include "tetris.h"
 
 void
 serialize_player_state_to_string(const PlayerState *state, char *string, size_t max_length)
 {
-    int offset = snprintf(string, max_length, "%s %d %d %d %d %d %d %d", 
-            state->name, state->score, state->next_piece_type, state->event,
-            state->tetromino.x, state->tetromino.y, state->tetromino.type, state->tetromino.rotation);
-    
-    for (int i = 0; i < PLAYFIELD_H && offset < (int)max_length; i++)
+    if (state == NULL || string == NULL || max_length == 0)
     {
-            for (int j = 0; j < PLAYFIELD_W && offset < (int)max_length; j++)
-            {
-                    offset += snprintf(string + offset, max_length - offset, "%d", state->playfield[i][j]);
-            }
+        return;
     }
+
+    string[0] = '\0';
+
+    int n = snprintf(string, max_length, "%s %d %d %d %d %d %d %d ",
+            state->name,
+            state->score,
+            state->piece_idx,
+            (int)state->event,
+            state->tetromino.x,
+            state->tetromino.y,
+            state->tetromino.type,
+            state->tetromino.rotation);
+
+    if (n < 0 || (size_t)n >= max_length)
+    {
+        string[max_length - 1] = '\0';
+        return;
+    }
+
+    size_t offset = (size_t)n;
+
+    for (int i = 0; i < PLAYFIELD_H; i++)
+    {
+        for (int j = 0; j < PLAYFIELD_W; j++)
+        {
+            if (offset + 1 >= max_length)
+            {
+                string[max_length - 1] = '\0';
+                return;
+            }
+
+            unsigned char cell = (unsigned char)state->playfield[i][j];
+            char ch = (cell > 0 && cell <= 9) ? (char)('0' + cell) : '0';
+
+            string[offset++] = ch;
+        }
+    }
+
+    string[offset] = '\0';
 }
 
 void
 deserialize_string_to_player_state(const char *string, PlayerState *state)
 {
+    if (state == NULL)
+    {
+        return;
+    }
+
     if (string == NULL || string[0] == '\0')
     {
         memset(state, 0, sizeof(PlayerState));
         return;
     }
 
-    int temp_event;
-    int matched = sscanf(string, "%s %d %d %d %d %d %d %d", 
-        state->name, &state->score, &state->next_piece_type, &temp_event,
-        &state->tetromino.x, &state->tetromino.y, &state->tetromino.type, &state->tetromino.rotation);
+    PlayerState parsed;
+    memset(&parsed, 0, sizeof(parsed));
+
+    int temp_event = 0;
+    char name_fmt[32];
+    snprintf(name_fmt, sizeof(name_fmt), "%%%zu[^ ]", sizeof(parsed.name) - 1);
+
+    char fmt[96];
+    snprintf(fmt, sizeof(fmt), "%s %%d %%d %%d %%d %%d %%d %%d", name_fmt);
+
+    int matched = sscanf(string, fmt,
+            parsed.name,
+            &parsed.score,
+            &parsed.piece_idx,
+            &temp_event,
+            &parsed.tetromino.x,
+            &parsed.tetromino.y,
+            &parsed.tetromino.type,
+            &parsed.tetromino.rotation);
 
     if (matched < 8)
     {
@@ -38,47 +91,51 @@ deserialize_string_to_player_state(const char *string, PlayerState *state)
         return;
     }
 
-    state->event = (GameEvent)temp_event;
+    parsed.event = (GameEvent)temp_event;
 
-    if (state->tetromino.type < 0 || state->tetromino.type >= TETROMINO_TYPE)
+    const char *cursor = string;
+    int tokens_seen = 0;
+    while (*cursor != '\0' && tokens_seen < 8)
     {
-        state->tetromino.type = 0;
-    }
-    if (state->tetromino.rotation < 0 || state->tetromino.rotation >= TETROMINO_ROTATION)
-    {
-        state->tetromino.rotation = 0;
-    }
-
-    const char *playfield_str = string + strlen(string) - (PLAYFIELD_H * PLAYFIELD_W);
-    for (int i = 0; i < PLAYFIELD_H; i++)
-    {
-        for (int j = 0; j < PLAYFIELD_W; j++)
+        while (*cursor != '\0' && isspace((unsigned char)*cursor))
         {
-            int index = i * PLAYFIELD_W + j;
-            if (playfield_str >= string && playfield_str[index] >= '0' && playfield_str[index] <= '9')
-            {
-                state->playfield[i][j] = playfield_str[index] - '0';
-            }
+            cursor++;
+        }
+        if (*cursor == '\0')
+        {
+            break;
+        }
+        while (*cursor != '\0' && !isspace((unsigned char)*cursor))
+        {
+            cursor++;
+        }
+        tokens_seen++;
+    }
+
+    while (*cursor != '\0' && isspace((unsigned char)*cursor))
+    {
+        cursor++;
+    }
+
+    size_t grid_len = strlen(cursor);
+    size_t expected_cells = (size_t)PLAYFIELD_H * (size_t)PLAYFIELD_W;
+
+    for (size_t idx = 0; idx < expected_cells; idx++)
+    {
+        int row = (int)(idx / (size_t)PLAYFIELD_W);
+        int col = (int)(idx % (size_t)PLAYFIELD_W);
+
+        if (idx < grid_len && cursor[idx] >= '0' && cursor[idx] <= '9')
+        {
+            parsed.playfield[row][col] = (char)(cursor[idx] - '0');
+        }
+        else
+        {
+            parsed.playfield[row][col] = 0;
         }
     }
-}
 
-void
-print_player_state(const PlayerState *state)
-{
-        printf("Name: %s\n", state->name);
-        printf("Score: %d\n", state->score);
-        printf("Next Piece Type: %d\n", state->next_piece_type);
-        printf("Event: %d\n", state->event);
-        printf("Playfield:\n");
-        for (int i = 0; i < PLAYFIELD_H; i++)
-        {
-                for (int j = 0; j < PLAYFIELD_W; j++)
-                {
-                        printf("%d ", state->playfield[i][j]);
-                }
-                printf("\n");
-        }
+    *state = parsed;
 }
 
 static void
@@ -125,11 +182,10 @@ detect_collision(const Tetromino* curr_tetromino, const char playfield[PLAYFIELD
 }
 
 GameEvent
-spawn_tetromino(Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W])
+spawn_tetromino(int* piece_idx, Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W])
 {
     curr_tetromino->y = 0;
     curr_tetromino->x = 3;
-    curr_tetromino->type = (curr_tetromino->type + 1) % TETROMINO_TYPE;
     curr_tetromino->rotation = 0;
 
     if (detect_collision(curr_tetromino, playfield))
@@ -137,6 +193,7 @@ spawn_tetromino(Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLA
         return GAME_OVER;
     }
 
+    *piece_idx = (*piece_idx + 1) % TETROMINO_TYPE;
     return NONE;
 }
 
@@ -229,6 +286,8 @@ add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], GameEvent event)
             playfield[PLAYFIELD_H - 1][j] = (j == hole) ? 0 : 1;
         }
     }
+
+    event = NONE;
 }
 
 void
@@ -284,7 +343,8 @@ resolve_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
 }
 
 GameEvent
-update_tetromino_position(const double deltatime,
+update_tetromino_position(int* piece_idx,
+        const double deltatime,
         char playfield[PLAYFIELD_H][PLAYFIELD_W],
         Tetromino* curr_tetromino,
         int *score)
@@ -296,6 +356,7 @@ update_tetromino_position(const double deltatime,
     {
         curr_tetromino->y += 1;
         curr_tetromino->fall_elapsed = 0.0;
+        event = PIECE_FALL;
 
         if (detect_collision(curr_tetromino, playfield))
         {
@@ -304,7 +365,7 @@ update_tetromino_position(const double deltatime,
 
             event = clear_lines(playfield, score);
 
-            GameEvent spawn_event = spawn_tetromino(curr_tetromino, playfield);
+            GameEvent spawn_event = spawn_tetromino(piece_idx, curr_tetromino, playfield);
             if (spawn_event != NONE)
             {
                 event = spawn_event;
@@ -350,5 +411,25 @@ print_playfield(const char playfield[PLAYFIELD_H][PLAYFIELD_W],
                 }
                 printf("\n");
         }
+}
+*/
+
+/*
+static void
+print_player_state(const PlayerState *state)
+{
+    printf("Name: %s\n", state->name);
+    printf("Score: %d\n", state->score);
+    printf("Next Piece Type: %d\n", state->next_piece_type);
+    printf("Event: %d\n", state->event);
+    printf("Playfield:\n");
+    for (int i = 0; i < PLAYFIELD_H; i++)
+    {
+            for (int j = 0; j < PLAYFIELD_W; j++)
+            {
+                    printf("%d ", state->playfield[i][j]);
+            }
+            printf("\n");
+    }
 }
 */

@@ -83,7 +83,8 @@ render_player_state(const PlayerState* state, Color color, int* offset_w, int* o
 
     Tetromino next_piece = *tetromino;
     next_piece.rotation = 0;
-    next_piece.type = state->next_piece_type;
+    //next_piece.type = state->piece_idx;
+    next_piece.type = 0;
 
     *offset_h += IN_GAME_FONT_SIZE;
     DrawText("Next Piece", *offset_w, PLAYFIELD_H * BLOCK_SIZE + *offset_h, IN_GAME_FONT_SIZE, BLACK);
