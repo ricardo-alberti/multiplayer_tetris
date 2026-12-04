@@ -194,7 +194,7 @@ spawn_tetromino(int* piece_idx, Tetromino* curr_tetromino, const char playfield[
     }
 
     *piece_idx = (*piece_idx + 1) % TETROMINO_TYPE;
-    return PIECE_SPAWN;
+    return NONE;
 }
 
 static GameEvent
@@ -354,7 +354,6 @@ update_tetromino_position(int* piece_idx,
     {
         curr_tetromino->y += 1;
         curr_tetromino->fall_elapsed = 0.0;
-        event = PIECE_FALL;
 
         if (detect_collision(curr_tetromino, playfield))
         {

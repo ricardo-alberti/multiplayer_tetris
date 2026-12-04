@@ -107,15 +107,12 @@ main(int argc, char **argv)
 
         curr_state.tetromino.type = ctx.bag[curr_state.piece_idx] - '0';
 
-        if (curr_state.event != NONE)
+        // serialize player state and send to server
+        add_garbage_lines(curr_state.playfield, opp_snapshot.event);
+        serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
+        if (client_socket >= 0)
         {
-            // serialize player state and send to server
-            add_garbage_lines(curr_state.playfield, opp_snapshot.event);
-            serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
-            if (client_socket >= 0)
-            {
-                send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
-            }
+            send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
         }
 
         render_game(&curr_state, &opp_snapshot);
