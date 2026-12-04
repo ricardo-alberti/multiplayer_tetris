@@ -13,6 +13,8 @@
 #define TETROMINO_TYPE 7
 
 typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t all_ready;
     int players_count;
     int server_socket;
     int client_socket[CONNECTIONS];
@@ -56,15 +58,27 @@ communicate_with_client(void* args)
     while (1)
     {
         printf("Aguardando Jogador %d conectar...\n", player_id + 1);
-        sockets->client_socket[player_id] = accept(server_socket,
+        int client_socket = accept(server_socket,
                 (struct sockaddr*) &client_address, &client_address_length);
-        
-        // todo: add mutex
+        if (client_socket < 0)
+        {
+            perror("accept error");
+            break;
+        }
+
+        pthread_mutex_lock(&sockets->lock);
+        sockets->client_socket[player_id] = client_socket;
         sockets->players_count += 1;
-        int client_socket = sockets->client_socket[player_id];
         printf("Jogador %d conectado! Total: %d\n", player_id + 1, sockets->players_count);
 
-        while (sockets->players_count < CONNECTIONS);
+        if (sockets->players_count >= CONNECTIONS) {
+            pthread_cond_broadcast(&sockets->all_ready);
+        } else {
+            while (sockets->players_count < CONNECTIONS) {
+                pthread_cond_wait(&sockets->all_ready, &sockets->lock);
+            }
+        }
+        pthread_mutex_unlock(&sockets->lock);
 
         printf("Jogador %d liberado para jogar!\n", player_id + 1);
 
@@ -113,7 +127,13 @@ communicate_with_client(void* args)
         memset(string, 0, MESSAGE_LENGTH);
         send(sockets->client_socket[other_player_id], string, (strlen(string) + 1) * sizeof(char), 0);
 
-        sockets->players_count = 0;
+        pthread_mutex_lock(&sockets->lock);
+        sockets->client_socket[player_id] = -1;
+        if (sockets->players_count > 0) {
+            sockets->players_count -= 1;
+        }
+        pthread_mutex_unlock(&sockets->lock);
+
         close(client_socket);
     }
 
@@ -139,7 +159,9 @@ main(int argc, char **argv)
     Sockets sockets = { 
         .players_count = 0,
         .server_socket = server_socket,
-        .client_socket = { 0 }
+        .client_socket = { 0 },
+        .lock = PTHREAD_MUTEX_INITIALIZER,
+        .all_ready = PTHREAD_COND_INITIALIZER
     };
 
     int opt = 1;

@@ -6,7 +6,6 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <pthread.h>
-#include <semaphore.h>
 
 #include <raylib.h>
 
@@ -23,6 +22,7 @@ typedef struct {
 
 typedef struct {
     char bag[TETROMINO_TYPE];
+    int garbage_buffer;
     Menu *menu;
     PlayerState *opponent_state;
     PlayerState *curr_state;
@@ -100,7 +100,7 @@ main(int argc, char **argv)
             send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
         }
 
-        //add_garbage_lines(curr_state.playfield, opponent_state.event);
+        add_garbage_lines(curr_state.playfield, opponent_state.event);
 
         render_game(&curr_state, &opponent_state);
     }
@@ -127,6 +127,7 @@ recv_from_server_thread(void *args)
         if (bytes > 0) {
             string[bytes] = '\0';
             printf("RECV FROM SERVER: %s\n", string);
+            // critical
             deserialize_string_to_player_state(string, thread_args->opponent_state);
             continue;
         }
