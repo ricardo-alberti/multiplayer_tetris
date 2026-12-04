@@ -194,7 +194,7 @@ spawn_tetromino(int* piece_idx, Tetromino* curr_tetromino, const char playfield[
     }
 
     *piece_idx = (*piece_idx + 1) % TETROMINO_TYPE;
-    return NONE;
+    return PIECE_SPAWN;
 }
 
 static GameEvent
@@ -286,8 +286,6 @@ add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], GameEvent event)
             playfield[PLAYFIELD_H - 1][j] = (j == hole) ? 0 : 1;
         }
     }
-
-    event = NONE;
 }
 
 void

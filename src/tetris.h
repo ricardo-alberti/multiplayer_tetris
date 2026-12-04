@@ -33,7 +33,8 @@ typedef enum {
     TRIPLE_CLEAR_LINE = 3,
     TETRIS_CLEAR_LINE = 4,
     PIECE_FALL = 5,
-    NONE = 6
+    PIECE_SPAWN = 6,
+    NONE = 7
 } GameEvent;
 
 typedef struct {

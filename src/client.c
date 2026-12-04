@@ -16,14 +16,15 @@
 
 typedef struct {
     int client_socket;
+    pthread_mutex_t *state_mutex;
     PlayerState *opponent_state;
     PlayerState *curr_state;
 } ThreadArgs;
 
 typedef struct {
     char bag[TETROMINO_TYPE];
-    int garbage_buffer;
     Menu *menu;
+    pthread_mutex_t *state_mutex;
     PlayerState *opponent_state;
     PlayerState *curr_state;
 } GameContext;
@@ -31,7 +32,7 @@ typedef struct {
 static Command get_user_input();
 static void* recv_from_server_thread(void *args);
 static int try_connect_server(const char *ip, int port, char *error_out, char seed[TETROMINO_TYPE]);
-static inline void run_main_menu(GameContext *ctx, int* client_socket, pthread_t* thread);
+static inline void run_main_menu(GameContext *ctx, int* client_socket, pthread_t* thread, bool* thread_active);
 
 int
 main(int argc, char **argv)
@@ -39,6 +40,9 @@ main(int argc, char **argv)
     char string[MESSAGE_LENGTH];
     int client_socket = -1;
     pthread_t recv_thread;
+    bool recv_thread_active = false;
+    pthread_mutex_t state_mutex;
+    pthread_mutex_init(&state_mutex, NULL);
 
     // init playerstates
     PlayerState curr_state = (PlayerState) {.event = NONE };
@@ -53,6 +57,7 @@ main(int argc, char **argv)
     GameContext ctx = (GameContext) {
         .bag = { 0 },
         .menu = &menu,
+        .state_mutex = &state_mutex,
         .curr_state = &curr_state,
         .opponent_state = &opponent_state
     };
@@ -66,18 +71,27 @@ main(int argc, char **argv)
     SetTargetFPS(30);
     while (!WindowShouldClose())
     {
+        PlayerState opp_snapshot;
+        pthread_mutex_lock(&state_mutex);
+        opp_snapshot = opponent_state;
+        pthread_mutex_unlock(&state_mutex);
+
         // game over menu
-        if (curr_state.event == GAME_OVER || opponent_state.event == GAME_OVER)
+        if (curr_state.event == GAME_OVER || opp_snapshot.event == GAME_OVER)
         {
-            update_game_over_menu(&menu.is_active, &curr_state.event, &opponent_state.event);
-            render_game_over_menu(curr_state.event, opponent_state.event);
+            update_game_over_menu(&menu.is_active, &curr_state.event, &opp_snapshot.event);
+            pthread_mutex_lock(&state_mutex);
+            opponent_state.event = opp_snapshot.event;
+            pthread_mutex_unlock(&state_mutex);
+
+            render_game_over_menu(curr_state.event, opp_snapshot.event);
             continue;
         }
 
         // main menu
         if (menu.is_active)
         {
-            run_main_menu(&ctx, &client_socket, &recv_thread);
+            run_main_menu(&ctx, &client_socket, &recv_thread, &recv_thread_active);
             continue;
         }
 
@@ -96,17 +110,30 @@ main(int argc, char **argv)
         if (curr_state.event != NONE)
         {
             // serialize player state and send to server
+            add_garbage_lines(curr_state.playfield, opp_snapshot.event);
             serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
-            send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+            if (client_socket >= 0)
+            {
+                send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+            }
         }
 
-        add_garbage_lines(curr_state.playfield, opponent_state.event);
-
-        render_game(&curr_state, &opponent_state);
+        render_game(&curr_state, &opp_snapshot);
     }
 
-    UnloadMusicStream(music);   // Unload music stream buffers from RAM
-    CloseAudioDevice();         // Close audio device (music streaming is automatically stopped)
+    if (client_socket >= 0)
+    {
+        shutdown(client_socket, SHUT_RDWR);
+        close(client_socket);
+    }
+    if (recv_thread_active)
+    {
+        pthread_join(recv_thread, NULL);
+    }
+    pthread_mutex_destroy(&state_mutex);
+
+    UnloadMusicStream(music);
+    CloseAudioDevice();
 
     CloseWindow();
     return 0;
@@ -117,26 +144,39 @@ recv_from_server_thread(void *args)
 {
     ThreadArgs *thread_args = (ThreadArgs *)args;
     int client_socket = thread_args->client_socket;
+    pthread_mutex_t *mtx = thread_args->state_mutex;
 
-    while (thread_args->opponent_state->event != GAME_OVER
-        && thread_args->curr_state->event != GAME_OVER)
+    while (1)
     {
+        pthread_mutex_lock(mtx);
+        int opp_ev = thread_args->opponent_state->event;
+        int cur_ev = thread_args->curr_state->event;
+        pthread_mutex_unlock(mtx);
+
+        if (opp_ev == GAME_OVER || cur_ev == GAME_OVER)
+        {
+            break;
+        }
+
         char string[MESSAGE_LENGTH] = { 0 };
 
         int bytes = recv(client_socket, string, (MESSAGE_LENGTH - 1) * sizeof(char), 0);
         if (bytes > 0) {
             string[bytes] = '\0';
             printf("RECV FROM SERVER: %s\n", string);
-            // critical
+
+            pthread_mutex_lock(mtx);
             deserialize_string_to_player_state(string, thread_args->opponent_state);
+            pthread_mutex_unlock(mtx);
             continue;
         }
 
-        // player disconnected = GAME_OVER
+        pthread_mutex_lock(mtx);
         thread_args->opponent_state->event = GAME_OVER;
+        pthread_mutex_unlock(mtx);
+        break;
     }
 
-    close(client_socket);
     free(thread_args);
     return NULL;
 }
@@ -177,7 +217,7 @@ try_connect_server(const char *ip, int port, char *error_out, char seed[TETROMIN
     struct timeval tv;
     FD_ZERO(&myset);
     FD_SET(client_socket, &myset);
-    tv.tv_sec = 2;
+    tv.tv_sec = 5;
     tv.tv_usec = 0;
 
     // test connection
@@ -237,22 +277,33 @@ static Command get_user_input()
 }
 
 static inline void
-run_main_menu(GameContext *ctx, int* client_socket, pthread_t* recv_thread)
+run_main_menu(GameContext *ctx, int *client_socket, pthread_t *recv_thread, bool *recv_thread_active)
 {
     Menu *menu = ctx->menu;
-    PlayerState* player_state = ctx->curr_state;
-    PlayerState* opponent_state = ctx->opponent_state;
+    PlayerState *player_state = ctx->curr_state;
+    PlayerState *opponent_state = ctx->opponent_state;
+    pthread_mutex_t *mtx = ctx->state_mutex;
 
     update_menu(menu);
 
-    // find match button pressed
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
         && CheckCollisionPointRec(GetMousePosition(), menu->textBoxButton))
     {
         menu->state = MENU_STATE_CONNECTING;
         render_menu(*menu);
 
-        // get client socket and seed
+        if (*client_socket >= 0)
+        {
+            shutdown(*client_socket, SHUT_RDWR);
+            close(*client_socket);
+            *client_socket = -1;
+        }
+        if (*recv_thread_active)
+        {
+            pthread_join(*recv_thread, NULL);
+            *recv_thread_active = false;
+        }
+
         *client_socket = try_connect_server(menu->server, atoi(menu->port), menu->error_message, ctx->bag);
 
         menu->state = MENU_STATE_ERROR;
@@ -264,15 +315,35 @@ run_main_menu(GameContext *ctx, int* client_socket, pthread_t* recv_thread)
             reset_state(player_state);
             snprintf(player_state->name, sizeof(player_state->name), menu->name);
 
+            pthread_mutex_lock(mtx);
+            reset_state(opponent_state);
+            pthread_mutex_unlock(mtx);
+
             // listen server
             ThreadArgs *thread_args = malloc(sizeof(ThreadArgs));
-            thread_args->client_socket = *client_socket;
-            thread_args->opponent_state = opponent_state;
-            thread_args->curr_state = player_state;
-            pthread_create(recv_thread, NULL, recv_from_server_thread, (void*) thread_args);
+            if (thread_args != NULL)
+            {
+                thread_args->client_socket = *client_socket;
+                thread_args->state_mutex = mtx;
+                thread_args->opponent_state = opponent_state;
+                thread_args->curr_state = player_state;
+
+                if (pthread_create(recv_thread, NULL, recv_from_server_thread, (void *)thread_args) == 0)
+                {
+                    *recv_thread_active = true;
+                }
+                else
+                {
+                    free(thread_args);
+                    shutdown(*client_socket, SHUT_RDWR);
+                    close(*client_socket);
+                    *client_socket = -1;
+                    menu->is_active = true;
+                    snprintf(menu->error_message, sizeof(menu->error_message), "Failed to start receive thread");
+                }
+            }
             return;
         }
-
     }
 
     render_menu(*menu);
