@@ -1,7 +1,7 @@
 # multiplayer_tetris
 Tetris com suporte a dois jogadores via rede
 
-![resources/tetris.png]
+![tetris](resources/tetris.png)
 
 install required tools and libraries: https://github.com/raysan5/raylib/wiki/Working-on-GNU-Linux
 
