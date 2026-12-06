@@ -41,9 +41,14 @@ typedef struct {
 } Menu;
 
 void
-render_player_state(const PlayerState* state, Color color, int* offset_w, int* offset_h)
+render_player_state(const PlayerState* state,
+        Color color,
+        int* offset_w,
+        int* offset_h,
+        char bag[TETROMINO_TYPE])
 {
     const Tetromino *tetromino = &state->tetromino;
+    const int next_piece_idx = (state->piece_idx + 1) % TETROMINO_TYPE;
 
     // PLAYER 1
     DrawText(state->name, *offset_w, *offset_h, IN_GAME_FONT_SIZE, BLACK);
@@ -83,8 +88,7 @@ render_player_state(const PlayerState* state, Color color, int* offset_w, int* o
 
     Tetromino next_piece = *tetromino;
     next_piece.rotation = 0;
-    //next_piece.type = state->piece_idx;
-    next_piece.type = 0;
+    next_piece.type = bag[next_piece_idx] - '0';
 
     *offset_h += IN_GAME_FONT_SIZE;
     DrawText("Next Piece", *offset_w, PLAYFIELD_H * BLOCK_SIZE + *offset_h, IN_GAME_FONT_SIZE, BLACK);
@@ -107,7 +111,8 @@ render_player_state(const PlayerState* state, Color color, int* offset_w, int* o
 
 void
 render_game(const PlayerState* curr_state,
-        const PlayerState* opponent_state)
+        const PlayerState* opponent_state,
+        char bag[TETROMINO_TYPE])
 {
     int offset_w = WINDOW_W/2 - (PLAYFIELD_W * BLOCK_SIZE) - BLOCK_SIZE;
     int offset_h = WINDOW_H/2 - (PLAYFIELD_H * BLOCK_SIZE + IN_GAME_FONT_SIZE*3 + BLOCK_SIZE * TETROMINO_H)/2;
@@ -117,8 +122,8 @@ render_game(const PlayerState* curr_state,
 
     DrawLine(WINDOW_W / 2, 0, WINDOW_W / 2, WINDOW_H, LIGHTGRAY);
 
-    render_player_state(curr_state, BLUE, &offset_w, &offset_h);
-    render_player_state(opponent_state, RED, &offset_w, &offset_h);
+    render_player_state(curr_state, BLUE, &offset_w, &offset_h, bag);
+    render_player_state(opponent_state, RED, &offset_w, &offset_h, bag);
 
     EndDrawing();
 }

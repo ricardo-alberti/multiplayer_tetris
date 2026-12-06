@@ -115,7 +115,7 @@ main(int argc, char **argv)
             send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
         }
 
-        render_game(&curr_state, &opp_snapshot);
+        render_game(&curr_state, &opp_snapshot, ctx.bag);
     }
 
     if (client_socket >= 0)
@@ -127,6 +127,7 @@ main(int argc, char **argv)
     {
         pthread_join(recv_thread, NULL);
     }
+
     pthread_mutex_destroy(&state_mutex);
 
     UnloadMusicStream(music);
