@@ -40,7 +40,7 @@ typedef struct {
     MenuState state;
 } Menu;
 
-void
+static void
 render_player_state(const PlayerState* state,
         Color color,
         int* offset_w,

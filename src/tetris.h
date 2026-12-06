@@ -258,7 +258,7 @@ void deserialize_string_to_player_state(const char *string, PlayerState *state);
 
 GameEvent update_tetromino_position(int* piece_idx, const double deltatime, char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino, int* score);
 GameEvent spawn_tetromino(int* piece_idx, Tetromino* curr_tetromino, const char playfield[PLAYFIELD_H][PLAYFIELD_W]);
-void add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], GameEvent num_lines);
+void add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int* garbage_buffer);
 void resolve_user_input(const char playfield[PLAYFIELD_H][PLAYFIELD_W], Tetromino* curr_tetromino, Command command); // Added semicolon
 void reset_state(PlayerState* state);
 

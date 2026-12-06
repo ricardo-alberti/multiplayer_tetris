@@ -194,7 +194,7 @@ spawn_tetromino(int* piece_idx, Tetromino* curr_tetromino, const char playfield[
     }
 
     *piece_idx = (*piece_idx + 1) % TETROMINO_TYPE;
-    return NONE;
+    return PIECE_SPAWN;
 }
 
 static GameEvent
@@ -250,23 +250,14 @@ clear_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int *score)
             *score += 1200;
             return TETRIS_CLEAR_LINE;
         default:
-            return NONE;
+            return PIECE_SPAWN;
     }
 }
 
 void
-add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], GameEvent event)
+add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], int* garbage_buffer)
 {
-    int num_lines = 0;
-
-    switch (event)
-    {
-        case SINGLE_CLEAR_LINE: num_lines = 1; break;
-        case DOUBLE_CLEAR_LINE: num_lines = 2; break;
-        case TRIPLE_CLEAR_LINE: num_lines = 3; break;
-        case TETRIS_CLEAR_LINE: num_lines = 4; break;
-        default: return;
-    }
+    int num_lines = *garbage_buffer;
 
     if (num_lines > PLAYFIELD_H) num_lines = PLAYFIELD_H;
 
@@ -286,6 +277,10 @@ add_garbage_lines(char playfield[PLAYFIELD_H][PLAYFIELD_W], GameEvent event)
             playfield[PLAYFIELD_H - 1][j] = (j == hole) ? 0 : 1;
         }
     }
+
+    *garbage_buffer = 0;
+
+    return;
 }
 
 void
@@ -354,6 +349,7 @@ update_tetromino_position(int* piece_idx,
     {
         curr_tetromino->y += 1;
         curr_tetromino->fall_elapsed = 0.0;
+        event = PIECE_FALL;
 
         if (detect_collision(curr_tetromino, playfield))
         {
@@ -363,7 +359,7 @@ update_tetromino_position(int* piece_idx,
             event = clear_lines(playfield, score);
 
             GameEvent spawn_event = spawn_tetromino(piece_idx, curr_tetromino, playfield);
-            if (spawn_event != NONE)
+            if (spawn_event == GAME_OVER)
             {
                 event = spawn_event;
             }

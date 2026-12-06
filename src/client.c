@@ -23,6 +23,7 @@ typedef struct {
 
 typedef struct {
     char bag[TETROMINO_TYPE];
+    int garbage_buffer;
     Menu *menu;
     pthread_mutex_t *state_mutex;
     PlayerState *opponent_state;
@@ -45,6 +46,7 @@ main(int argc, char **argv)
     pthread_mutex_init(&state_mutex, NULL);
 
     // init playerstates
+    int garbage_buffer = 0;
     PlayerState curr_state = (PlayerState) {.event = NONE };
     PlayerState opponent_state = (PlayerState) {.event = NONE };
     spawn_tetromino(&curr_state.piece_idx, &curr_state.tetromino, curr_state.playfield);
@@ -74,6 +76,15 @@ main(int argc, char **argv)
         PlayerState opp_snapshot;
         pthread_mutex_lock(&state_mutex);
         opp_snapshot = opponent_state;
+
+        int lines = (int)opp_snapshot.event;
+        garbage_buffer += lines < PIECE_FALL ? lines : 0;
+        if (opponent_state.event > GAME_OVER) opponent_state.event = NONE;
+        if (curr_state.event == PIECE_SPAWN && garbage_buffer > 0)
+        {
+            add_garbage_lines(curr_state.playfield, &garbage_buffer);
+        }
+
         pthread_mutex_unlock(&state_mutex);
 
         // game over menu
@@ -108,11 +119,13 @@ main(int argc, char **argv)
         curr_state.tetromino.type = ctx.bag[curr_state.piece_idx] - '0';
 
         // serialize player state and send to server
-        add_garbage_lines(curr_state.playfield, opp_snapshot.event);
-        serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
-        if (client_socket >= 0)
+        if (curr_state.event != NONE)
         {
-            send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+            serialize_player_state_to_string(&curr_state, string, MESSAGE_LENGTH);
+            if (client_socket >= 0)
+            {
+                send(client_socket, string, (strlen(string) + 1) * sizeof(char), 0);
+            }
         }
 
         render_game(&curr_state, &opp_snapshot, ctx.bag);
@@ -242,7 +255,8 @@ try_connect_server(const char *ip, int port, char *error_out, char seed[TETROMIN
     return client_socket;
 }
 
-static Command get_user_input()
+static Command
+get_user_input()
 {
     Command command = NOP;
 
